@@ -76,6 +76,8 @@ function Selection:close(refresh)
     self.ui.highlight.selected_text = nil
     UIManager:setDirty(self.ui.dialog, "ui")
     if self.close_cb then self.close_cb() end
+    -- A look-up's definitions and bitmaps are garbage now.
+    require("lexeme/memory").soon()
 end
 
 function Selection:onTapOutside()
@@ -364,6 +366,11 @@ function Selection:paintSheet(bb, x, w)
     self.shown_html, self.page_count = nil, nil
     if self.searching then
         D.text(bb, x + D.s(40), content_top + D.s(36), D.face("regular", 32), "Searching dictionary…")
+    elseif #self.results == 0 and self.lookup_failed then
+        local face = D.face("regular", 32)
+        D.text(bb, x + D.s(40), content_top + D.s(40), face,
+            "The dictionary couldn't open: the Kindle is short of memory.", D.BLACK, content_w)
+        D.text(bb, x + D.s(40), content_top + D.s(92), face, "Try again in a moment.", D.BLACK, content_w)
     elseif #self.results == 0 then
         D.text(bb, x + D.s(40), content_top + D.s(40), D.face("regular", 32), "No definition found for “" ..
             (self.word or "") .. "”.", D.BLACK, content_w)

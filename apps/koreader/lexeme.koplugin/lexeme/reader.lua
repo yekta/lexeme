@@ -150,6 +150,24 @@ function Reader.install(ui)
         showResults(dict, word, {}, boxes, close_cb)
         return true
     end
+    -- The dictionary runs as a process of its own. One that can't be started (the Kindle short of
+    -- memory) came back as if the reader had cancelled the look-up at once: KOReader cleared the
+    -- selection and the sheet went on searching for good. It's tried again once KOReader has given
+    -- its spare memory back, and then the sheet says what happened.
+    local raw_sdcv = ui.dictionary.rawSdcv
+    ui.dictionary.rawSdcv = function(dict, words, dict_names, fuzzy_search, sheet)
+        local cancelled, results = raw_sdcv(dict, words, dict_names, fuzzy_search, sheet)
+        local function failed()
+            return cancelled and type(sheet) == "table" and sheet.searching and not sheet.closed
+        end
+        if not failed() then return cancelled, results end
+        require("lexeme/memory").giveBack(true)
+        cancelled, results = raw_sdcv(dict, words, dict_names, fuzzy_search, sheet)
+        if not failed() then return cancelled, results end
+        require("logger").warn("Lexeme: the dictionary couldn't be started")
+        sheet.lookup_failed = true
+        return false, {}
+    end
     local show_highlight_menu = ui.highlight.onShowHighlightMenu
     ui.highlight.onShowHighlightMenu = function(highlight, index)
         if index then return show_highlight_menu(highlight, index) end

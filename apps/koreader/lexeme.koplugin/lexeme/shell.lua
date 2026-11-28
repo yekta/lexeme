@@ -47,11 +47,29 @@ local FILTERS = {
     { key = "read", label = "Read" },
 }
 
+-- The content types picked in Filters are kept, so a library shown without documents stays that way.
+local function savedKinds()
+    local kinds = {}
+    for _, key in ipairs(G_reader_settings:readSetting("lexeme_library_kinds") or {}) do kinds[key] = true end
+    return kinds
+end
+
+local function saveKinds(kinds)
+    local list = {}
+    for key in pairs(kinds) do table.insert(list, key) end
+    table.sort(list)
+    if #list == 0 then
+        G_reader_settings:delSetting("lexeme_library_kinds")
+    else
+        G_reader_settings:saveSetting("lexeme_library_kinds", list)
+    end
+end
+
 function Shell:init()
     View.init(self)
     self.tab = G_reader_settings:readSetting("lexeme_tab") or "home"
     self.page = 1
-    self.filters = { status = {}, kind = {} }
+    self.filters = { status = {}, kind = savedKinds() }
     self.sort = G_reader_settings:readSetting("lexeme_library_sort") or "recent"
     self.descending = G_reader_settings:nilOrTrue("lexeme_library_descending")
     self.layout = G_reader_settings:readSetting("lexeme_library_layout") or "grid"
@@ -164,6 +182,7 @@ end
 function Shell:toggleFilter(group, key)
     local set = self.filters[group]
     set[key] = not set[key] or nil
+    if group == "kind" then saveKinds(set) end
     self.page = 1
     self:query()
     self:refresh()
@@ -171,6 +190,7 @@ end
 
 function Shell:clearFilters()
     self.filters = { status = {}, kind = {} }
+    saveKinds(self.filters.kind)
     self.page = 1
     self:query()
     self:refresh()

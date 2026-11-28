@@ -1,7 +1,8 @@
 --[[
 The Kindle keyboard, painted at the bottom of a view. The view owns the text;
-the keyboard reports keys through `on_input(text)`, `on_backspace()` and
-`on_enter()`, and shows `suggestions()` in the bar above the keys.
+the keyboard reports keys through `on_input(text)`, `on_backspace()` (again and
+again while delete is held) and `on_enter()`, and shows `suggestions()` in the
+bar above the keys.
 ]]
 local Screen = require("device").screen
 
@@ -122,7 +123,7 @@ function Keyboard:paint(view, bb, x, w)
     end
     local delete = key(3, 1052, 166)
     Keyboard.paintKeyImage(bb, Keyboard.DELETE, delete)
-    view:pressable(x + D.s(1050), cy3 - D.s(57), w - D.s(1050), D.s(114), function() self.on_backspace() end,
+    view:repeatable(x + D.s(1050), cy3 - D.s(57), w - D.s(1050), D.s(114), function() self.on_backspace() end,
         delete)
 
     D.textCenter(bb, x + D.s(129), cy4 + D.s(14), D.face("regular", 40), self.symbols and "ABC" or "123")
@@ -187,7 +188,7 @@ function Keyboard:paintPW5(view, bb, x, w)
         end, box(PW5.shift[1], 3, 165))
     end
     Keyboard.paintKeyImage(bb, Keyboard.DELETE, centred(PW5.delete, 70, 40))
-    view:pressable(x + w - 186, PW5.rows[3].box_top - 6, 186, 114, function() self.on_backspace() end,
+    view:repeatable(x + w - 186, PW5.rows[3].box_top - 6, 186, 114, function() self.on_backspace() end,
         box(PW5.delete[1], 3, 165))
 
     D.textCenter(bb, x + PW5.symbols_label, PW5.rows[4].baseline, face, self.symbols and "ABC" or "123")

@@ -92,7 +92,8 @@ function NumberEntry:render(bb, x, y, w, h)
             else
                 D.textCenter(bb, cx, cy + D.s(16), face, key)
             end
-            self:pressable(cx - D.s(118), cy - D.s(57), D.s(236), D.s(114), function() self:type(key) end, outline)
+            local add = key == "back" and self.repeatable or self.pressable
+            add(self, cx - D.s(118), cy - D.s(57), D.s(236), D.s(114), function() self:type(key) end, outline)
         end
     end
 end

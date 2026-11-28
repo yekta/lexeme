@@ -54,6 +54,8 @@ function View:paintTo(bb)
     -- What was tapped stays pressed a moment after the finger lifts, through what the tap redraws.
     local lingering = self.lingering
     if lingering and time.now() < lingering.untill then paintPressed(bb, lingering.pressed) end
+    -- A key held down stays pressed while it repeats.
+    if self.repeating then paintPressed(bb, self.repeating.pressed) end
 end
 
 function View:render() end
@@ -81,6 +83,13 @@ function View:pressable(x, y, w, h, on_tap, pressed)
     }
 end
 
+-- A pressable that, held down, repeats `on_tap` until the finger lifts or slides off it, as the
+-- Kindle's delete key does.
+function View:repeatable(x, y, w, h, on_tap, pressed)
+    self:pressable(x, y, w, h, on_tap, pressed)
+    self.hits[#self.hits].repeats = true
+end
+
 function paintPressed(bb, p)
     if p.paint then return p.paint(bb) end
     if p.outline then return D.border(bb, p.x, p.y, p.w, p.h, p.outline) end
@@ -96,6 +105,36 @@ end
 
 -- How long the pressed look stays after the finger lifts: the Kindle's key outlines last about that.
 local LINGER = time.ms(250)
+
+-- A held key repeats once KOReader sees the hold (half a second), then every REPEAT_S. At most
+-- REPEAT_MAX times, should the finger lifting ever go unseen.
+local REPEAT_S = 0.1
+local REPEAT_MAX = 300
+
+function View:stopRepeat()
+    local r = self.repeating
+    if not r then return end
+    self.repeating = nil
+    UIManager:unschedule(r.tick)
+    local p = r.pressed
+    if not shown(self) then return end
+    UIManager:setDirty(self:redrawTarget(), "fast", Geom:new{ x = p.x, y = p.y, w = p.w, h = p.h })
+end
+
+function View:startRepeat(target)
+    self:stopRepeat()
+    local r = { target = target, pressed = target.pressed, count = 0 }
+    local action = target.tap
+    r.tick = function()
+        if self.repeating ~= r then return end
+        if not shown(self) or r.count >= REPEAT_MAX then return self:stopRepeat() end
+        r.count = r.count + 1
+        action()
+        if self.repeating == r then UIManager:scheduleIn(REPEAT_S, r.tick) end
+    end
+    self.repeating = r
+    r.tick()
+end
 
 -- Shows `p` pressed now, on the screen, while the finger is still down.
 function View:pressNow(p)
@@ -120,6 +159,8 @@ function View:releaseTouch()
 end
 
 function View:onLexemeTouch(_, ges)
+    -- A new touch: whatever was held has been let go.
+    self:stopRepeat()
     self.touched = nil
     local target = self:findHit(ges.pos)
     if target and target.tap and target.pressed then
@@ -169,6 +210,7 @@ function View:isInside(pos)
 end
 
 function View:onLexemeTap(_, ges)
+    self:stopRepeat()
     self.last_tap = ges.pos
     local target = self:findHit(ges.pos)
     local touched = self.touched
@@ -192,8 +234,14 @@ function View:onLexemeTap(_, ges)
 end
 
 function View:onLexemeHold(_, ges)
-    self:releaseTouch()
     local target = self:findHit(ges.pos)
+    if target and target.repeats and target.tap then
+        -- It shows pressed already, from the touch, and stays so while it repeats.
+        self.touched = nil
+        self:startRepeat(target)
+        return true
+    end
+    self:releaseTouch()
     if target and target.hold then
         target.hold()
         return true
@@ -239,14 +287,26 @@ function View:onLexemePanRelease(_, ges)
 end
 
 function View:onLexemeHoldPan(_, ges)
+    local r = self.repeating
+    if r then
+        -- Sliding off the key stops it, as on the Kindle.
+        local t, pos = r.target, ges.pos
+        if not (pos.x >= t.x and pos.x < t.x + t.w and pos.y >= t.y and pos.y < t.y + t.h) then self:stopRepeat() end
+        return true
+    end
     if self:dragTo(ges.pos, false) then return true end
 end
 
 function View:onLexemeHoldRelease(_, ges)
+    if self.repeating then
+        self:stopRepeat()
+        return true
+    end
     if self:dragTo(ges.pos, true) then return true end
 end
 
 function View:onLexemeSwipe(_, ges)
+    self:stopRepeat()
     self:releaseTouch()
     -- A quick drag ends as a swipe, from where the finger went down to where it lifted.
     local drag = self.dragging or self:findDrag(ges.pos)
@@ -271,6 +331,7 @@ function View:show(refresh)
 end
 
 function View:close(refresh)
+    self:stopRepeat()
     UIManager:close(self, refresh or "ui", self.dimen)
     if self.on_close then self.on_close() end
 end

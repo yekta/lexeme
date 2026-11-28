@@ -9,9 +9,9 @@ selection then runs only to the end of the new page's first sentence, wherever t
 that. KOReader's own way, scrolling the page while the finger is in a corner, is off meanwhile.
 Measured on a Paperwhite 5.
 
-As the finger lifts, a selection that goes on over the page is kept as a highlight, as Amazon's
-reader does (lexeme/reader.lua), and a highlight that goes on over the page has a tab pointing
-that way (lexeme/marks.lua).
+Once the finger lifts, it stays a selection, as one on a single page does (Amazon's reader
+highlights it by itself); its end on another page has no handle, and a highlight that goes on
+over the page has a tab pointing that way (lexeme/marks.lua).
 ]]
 local Event = require("ui/event")
 local Screen = require("device").screen
@@ -109,12 +109,6 @@ function Across.spans(ui, selected)
     local before = type(selected.pos0) == "string" and not document:isXPointerInCurrentPage(selected.pos0)
     local after = type(selected.pos1) == "string" and not document:isXPointerInCurrentPage(selected.pos1)
     return before, after
-end
-
--- Whether the selection goes on from an earlier page or to a later one.
-function Across.continues(ui, selected)
-    local before, after = Across.spans(ui, selected)
-    return before or after
 end
 
 -- The selection's boxes on the page shown: a selection kept while the page turns gets them again.

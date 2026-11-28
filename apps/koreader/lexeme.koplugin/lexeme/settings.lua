@@ -164,6 +164,16 @@ function Settings:readingPage()
                     end,
                 },
                 {
+                    title = "Select across pages",
+                    subtitle = "As in Amazon's reader: while selecting, rest your finger in the bottom-right "
+                        .. "corner to go on to the next page. Off, the page scrolls instead.",
+                    toggle = require("lexeme/across").enabled(),
+                    tap = function()
+                        G_reader_settings:flipNilOrFalse("lexeme_select_across_pages")
+                        self:refresh()
+                    end,
+                },
+                {
                     title = "Publisher font",
                     subtitle = "Use the fonts that come with a book.",
                     toggle = (G_reader_settings:readSetting("copt_embedded_fonts") or 1) == 1,

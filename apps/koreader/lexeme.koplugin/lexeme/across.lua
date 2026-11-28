@@ -1,5 +1,6 @@
 --[[
-Selecting across pages as Amazon's reader does (Settings > Reading options > Select across pages).
+Selecting across pages as Amazon's reader does (Settings > Reading options > Select across pages, on
+unless turned off).
 
 While text is being selected, a finger resting in the page's bottom-right corner (its right fifth
 and bottom tenth) turns to the next page, which shows 1.7 s after the finger got there. The
@@ -26,7 +27,7 @@ local REACH_UP, REACH_STEP = 360, 24
 local MAX_WORDS = 600
 
 function Across.enabled()
-    return G_reader_settings:isTrue("lexeme_select_across_pages")
+    return G_reader_settings:nilOrTrue("lexeme_select_across_pages")
 end
 
 local function inCorner(pos)

@@ -9,6 +9,13 @@ from /mnt/base-us. They're the same files, so the cache stays where USB shows it
 A long book's cache is tens of MB, and KOReader keeps 64 MB of them, two or three long books;
 Lexeme keeps 1 GB unless it's been set otherwise.
 
+crengine keeps the parts of a book it has unpacked in memory, up to 12.5 MB times KOReader's
+cre_storage_size_factor; KOReader's 40 lets a long book's first layout take all the Kindle has. On
+a Paperwhite 5 the Bible with its cross-references was killed laying out at 40, past 166 MB; at 5
+it peaked at 166 MB and was laid out in 68 s, and, laid out, opened, turned pages and jumped as fast
+as at 40 (5.5 s, 0.37 s a page). At 2 it peaked at 142 MB but turned pages at 0.68 s. Lexeme uses 5
+unless it's been set otherwise; a shorter book never comes near either.
+
 Two costs of opening a book are moved to while Home sits idle: the engine's start-up (fonts,
 hyphenation, the cache; 1.6 s on the first book after KOReader starts), and the two full garbage
 collections KOReader runs before every book opens (a quarter of a second).
@@ -18,6 +25,7 @@ local lfs = require("libs/libkoreader-lfs")
 local Engine = {}
 
 local CACHE_MB = 1024
+local STORAGE_FACTOR = 5
 
 -- The same folder on the FAT partition itself, when `dir` is under /mnt/us and it's there.
 local function direct(dir)
@@ -43,6 +51,8 @@ function Engine.whileIdle()
     collectgarbage()
     collectgarbage()
     collected = true
+    -- What the book left behind goes back to the Kindle, not only to KOReader's allocator.
+    require("lexeme/memory").giveBack()
 end
 
 -- KOReader's opening, without its collections when Home has just done them.
@@ -147,6 +157,9 @@ end
 function Engine.install()
     if G_reader_settings:hasNot("cre_disk_cache_max_size") then
         G_reader_settings:saveSetting("cre_disk_cache_max_size", CACHE_MB)
+    end
+    if G_reader_settings:hasNot("cre_storage_size_factor") then
+        G_reader_settings:saveSetting("cre_storage_size_factor", STORAGE_FACTOR)
     end
     local CreDocument = require("document/credocument")
     if CreDocument.lexeme_cache then return end

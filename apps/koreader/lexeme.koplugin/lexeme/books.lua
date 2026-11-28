@@ -354,6 +354,27 @@ end
 local cover_cache = {}
 -- The paint each cover was last drawn in, counted by Books.nextPaint.
 local cover_paint, paint = {}, 0
+-- Covers kept scaled, about 110 KB each: paging back a few pages draws them at once, and paging
+-- through the whole library doesn't keep all of them (300 books held 30 MB).
+local MAX_COVERS = 60
+local cover_count = 0
+
+-- Frees the covers drawn longest ago, down to MAX_COVERS, never those on the screen now.
+local function dropOldCovers()
+    while cover_count > MAX_COVERS do
+        local oldest, oldest_paint
+        for key, drawn in pairs(cover_paint) do
+            if cover_cache[key] and drawn < paint and (not oldest_paint or drawn < oldest_paint) then
+                oldest, oldest_paint = key, drawn
+            end
+        end
+        if not oldest then return end
+        cover_cache[oldest]:free()
+        cover_cache[oldest] = nil
+        cover_paint[oldest] = nil
+        cover_count = cover_count - 1
+    end
+end
 
 -- Returns the cover scaled to fit w x h, or nil when there is none (yet).
 -- `contain`: the cover fitted whole into w x h, as the Kindle's library grid shows them, rather than a
@@ -371,6 +392,8 @@ function Books.cover(book, w, h, contain)
     end
     local cover = Books.fill(meta.cover_bb, w, h, contain)
     cover_cache[key] = cover
+    cover_count = cover_count + 1
+    dropOldCovers()
     return cover
 end
 
@@ -405,13 +428,19 @@ end
 -- Frees the covers; with `keep_shown`, all but the ones Home painted last, which it shows again
 -- when a book closes (scaling them anew took most of its first paint).
 function Books.clearCovers(keep_shown)
+    local freed = false
     for key, bb in pairs(cover_cache) do
         if not (keep_shown and cover_paint[key] == paint) then
-            if bb then bb:free() end
+            if bb then
+                bb:free()
+                cover_count = cover_count - 1
+                freed = true
+            end
             cover_cache[key] = nil
             cover_paint[key] = nil
         end
     end
+    if freed then require("lexeme/memory").soon() end
 end
 
 local extracting = false

@@ -92,6 +92,8 @@ local Lexeme = WidgetContainer:extend{
 
 function Lexeme:init()
     require("lexeme/devrestart").watch()
+    require("lexeme/memory").install()
+    require("lexeme/powerevents").install()
     if self.ui.document then
         Reader.install(self.ui)
         return
@@ -151,6 +153,7 @@ function Lexeme:onAnnotationsModified()
 end
 
 function Lexeme:onCloseDocument()
+    require("lexeme/memory").soon()
     require("lexeme/cachesave").stop()
     require("lexeme/highlight_positions").save(self.ui)
     require("lexeme/sync").soon()

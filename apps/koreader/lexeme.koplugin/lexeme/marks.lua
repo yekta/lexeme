@@ -2,7 +2,7 @@
 -- below its end, a line under every selected line, and bars in both margins beside them.
 -- While the finger that selected it is still down, only the lines and the bars.
 -- With Select across pages on (lexeme/across.lua), the end of a selection that goes on over the
--- page has no handle, and a highlight that does has a tab of its grey pointing that way.
+-- page has no handle.
 local Across = require("lexeme/across")
 local Geom = require("ui/geometry")
 local Screen = require("device").screen
@@ -17,8 +17,6 @@ local Marks = WidgetContainer:extend{
 
 local BAR, UNDERLINE, HANDLE = 5, 6, 27
 local MARGIN_BAR_W, MARGIN_BAR_X = 14, 15
--- How far a tab reaches past the text, to its point at the middle of the line.
-local TAB = 29
 
 -- One box per line, top to bottom.
 local function lines(boxes)
@@ -70,45 +68,8 @@ function Marks.refresh(ui)
     UIManager:setDirty(ui.dialog, "ui", Geom:new{ x = 0, y = top, w = Screen:getWidth(), h = bottom - top })
 end
 
--- A tab of the selection's grey, as tall as the line, from `edge` to a point `TAB` px to the left
--- (`dir` -1) or right (1) of it.
-local function paintTab(bb, edge, top, h, dir, factor)
-    local reach, half = D.s(TAB), h / 2
-    for row = 0, h - 1 do
-        local w = math.floor(reach * (1 - math.abs(row + 0.5 - half) / half) + 0.5)
-        if w > 0 then bb:darkenRect(dir < 0 and edge - w or edge, top + row, w, 1, factor) end
-    end
-end
-
--- Tabs on the highlights that go on from an earlier page or to a later one, at their first and
--- last line on this page, as Amazon's reader draws them.
-function Marks:paintHighlightTabs(bb, x, y)
-    local ui = self.ui
-    local ends = {}
-    for _, box in ipairs(ui.view.highlight.visible_boxes or {}) do
-        local r = box.rect
-        if box.drawer == "lighten" and r and r.w > 0 and r.h > 0 then
-            local e = ends[box.index]
-            if not e then
-                ends[box.index] = { first = r, last = r }
-            else
-                if r.y < e.first.y or (r.y == e.first.y and r.x < e.first.x) then e.first = r end
-                if r.y > e.last.y or (r.y == e.last.y and r.x > e.last.x) then e.last = r end
-            end
-        end
-    end
-    local factor = ui.view.highlight.lighten_factor
-    for index, e in pairs(ends) do
-        local before, after = Across.spans(ui, ui.annotation.annotations[index])
-        -- Highlights are drawn a pixel in from crengine's boxes on either side (lexeme/reader.lua).
-        if before then paintTab(bb, x + e.first.x + 1, y + e.first.y, e.first.h, -1, factor) end
-        if after then paintTab(bb, x + e.last.x + e.last.w - 1, y + e.last.y, e.last.h, 1, factor) end
-    end
-end
-
 function Marks:paintTo(bb, x, y)
     local across = Across.enabled() and self.ui.rolling
-    if across then self:paintHighlightTabs(bb, x, y) end
     local boxes = selectedLines(self.ui)
     if not boxes then return end
     local first, last = boxes[1], boxes[#boxes]

@@ -10,8 +10,7 @@ that. KOReader's own way, scrolling the page while the finger is in a corner, is
 Measured on a Paperwhite 5.
 
 Once the finger lifts, it stays a selection, as one on a single page does (Amazon's reader
-highlights it by itself); its end on another page has no handle, and a highlight that goes on
-over the page has a tab pointing that way (lexeme/marks.lua).
+highlights it by itself); its end on another page has no handle (lexeme/marks.lua).
 ]]
 local Event = require("ui/event")
 local Screen = require("device").screen

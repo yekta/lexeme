@@ -169,7 +169,7 @@ function Settings:readingPage()
                         .. "corner to go on to the next page. Off, the page scrolls instead.",
                     toggle = require("lexeme/across").enabled(),
                     tap = function()
-                        G_reader_settings:flipNilOrFalse("lexeme_select_across_pages")
+                        G_reader_settings:flipNilOrTrue("lexeme_select_across_pages")
                         self:refresh()
                     end,
                 },

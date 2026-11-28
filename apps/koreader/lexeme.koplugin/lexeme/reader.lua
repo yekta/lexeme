@@ -3,6 +3,7 @@ local UIManager = require("ui/uimanager")
 local util = require("util")
 local lfs = require("libs/libkoreader-lfs")
 
+local Across = require("lexeme/across")
 local Footer = require("lexeme/footer")
 local HighlightPositions = require("lexeme/highlight_positions")
 local Layout = require("lexeme/layout")
@@ -115,6 +116,9 @@ function Reader.install(ui)
         return on_hold_release(self)
     end
 
+    -- Selecting across pages as Amazon's reader does, when set so.
+    Across.install(ui)
+
     -- The sheet opens saying it's searching, and is the lookup's cancel target meanwhile.
     ui.dictionary.showLookupInfo = function(dict, word)
         dict.lookup_progress_msg = Selection.showSearching(ui, word)
@@ -149,8 +153,19 @@ function Reader.install(ui)
     local show_highlight_menu = ui.highlight.onShowHighlightMenu
     ui.highlight.onShowHighlightMenu = function(highlight, index)
         if index then return show_highlight_menu(highlight, index) end
-        if not highlight.selected_text then return end
-        Selection.show(ui, { boxes = highlight.selected_text.sboxes })
+        local selected = highlight.selected_text
+        if not selected then return end
+        -- A selection that goes on over the page is kept as a highlight as the finger lifts, as in
+        -- Amazon's reader; the toolbar then acts on that highlight.
+        if Across.enabled() and Across.continues(ui, selected) then
+            local saved = Selection.save(ui)
+            selected = highlight.selected_text
+            selected.sboxes = ui.document:getScreenBoxesFromPositions(selected.pos0, selected.pos1, true)
+            UIManager:setDirty(ui.dialog, "ui")
+            Selection.show(ui, { boxes = selected.sboxes, highlight_index = saved })
+            return true
+        end
+        Selection.show(ui, { boxes = selected.sboxes })
         return true
     end
     -- Tapping a highlight selects all of it, with the toolbar acting on that highlight;

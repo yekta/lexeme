@@ -10,6 +10,7 @@ local Screen = require("device").screen
 local UIManager = require("ui/uimanager")
 local util = require("util")
 
+local Across = require("lexeme/across")
 local Button = require("lexeme/button")
 local D = require("lexeme/draw")
 local Definition = require("lexeme/definition")
@@ -142,10 +143,14 @@ function Selection:popupPosition(screen_w)
     end
     local above, below = top - h - gap, bottom + gap
     local fits_above, fits_below = above >= floor + D.s(20), below + h <= limit - D.s(20)
+    local py
     if sheet then
-        return px, (fits_above or not fits_below) and above or below
+        py = (fits_above or not fits_below) and above or below
+    else
+        py = (fits_below or not fits_above) and below or above
     end
-    return px, (fits_below or not fits_above) and below or above
+    -- A selection that fills the page, as one made across pages often does, has it over its text.
+    return px, math.max(floor + D.s(20), math.min(limit - h - D.s(20), py))
 end
 
 function Selection:paintPopup(bb, screen_w)
@@ -245,6 +250,7 @@ local function saveSelection(ui)
     absorbOverlapping(ui)
     return ui.highlight:saveHighlight()
 end
+Selection.save = saveSelection
 
 function Selection:highlight()
     if self.highlight_index then
@@ -593,21 +599,36 @@ function Selection:ends()
     return start_pos, end_pos, start_handle, end_handle
 end
 
+-- The ends of the selection that are on this page: one made across pages (lexeme/across.lua) has
+-- no handle where it goes on over the page.
+function Selection:shownEnds()
+    if not Across.enabled() then return true, true end
+    local before, after = Across.spans(self.ui, self.ui.highlight.selected_text)
+    return not before, not after
+end
+
 function Selection:handleAt(pos)
     if not self.ui.rolling then return end
     local _, _, start_handle, end_handle = self:ends()
     if not start_handle then return end
+    local has_start, has_end = self:shownEnds()
     local reach = D.s(50)
     local function near(p) return math.abs(pos.x - p.x) <= reach and math.abs(pos.y - p.y) <= reach end
-    if near(end_handle) then return "end" end
-    if near(start_handle) then return "start" end
+    if has_end and near(end_handle) then return "end" end
+    if has_start and near(start_handle) then return "start" end
 end
 
 function Selection:dragTo(pos)
     local hl = self.ui.highlight
-    local start_pos, end_pos = self.drag_start, self.drag_end
-    if self.dragging == "end" then end_pos = pos else start_pos = pos end
-    local selected = self.ui.document:getTextFromPositions(start_pos, end_pos)
+    local selected
+    if self.drag_anchor then
+        -- The other end is on another page: the selection is made from it.
+        selected = Across.selectTo(self.ui.document, self.drag_anchor, pos)
+    else
+        local start_pos, end_pos = self.drag_start, self.drag_end
+        if self.dragging == "end" then end_pos = pos else start_pos = pos end
+        selected = self.ui.document:getTextFromPositions(start_pos, end_pos)
+    end
     if not (selected and selected.sboxes and #selected.sboxes > 0) then return end
     hl.selected_text = selected
     self.boxes = selected.sboxes
@@ -648,6 +669,12 @@ function Selection:startDrag(pos)
     if not which then return false end
     self.dragging = which
     self.drag_start, self.drag_end = self:ends()
+    local has_start, has_end = self:shownEnds()
+    local selected = self.ui.highlight.selected_text
+    self.drag_anchor = nil
+    if not (has_start and has_end) and selected then
+        self.drag_anchor = which == "end" and selected.pos0 or selected.pos1
+    end
     return true
 end
 
@@ -686,6 +713,13 @@ function Selection:onSwipe(direction, ges)
         return true
     end
     local sheet_top, sheet_bottom = self:sheetSpan()
+    -- On a highlight, the toolbar goes and the page turns, as in Amazon's reader. KOReader doesn't
+    -- pass on a gesture the view on top had, so it goes to the reader from here.
+    if not self:hasSheet() and self.highlight_index and Across.enabled() then
+        self:close()
+        self.ui:handleEvent(Event:new("Gesture", ges))
+        return true
+    end
     if not self:hasSheet() or ges.pos.y < sheet_top or ges.pos.y > sheet_bottom then return end
     if direction == "north" then self:turn(1) elseif direction == "south" then self:turn(-1) end
     return true

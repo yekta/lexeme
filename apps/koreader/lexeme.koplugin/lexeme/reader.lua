@@ -155,16 +155,6 @@ function Reader.install(ui)
         if index then return show_highlight_menu(highlight, index) end
         local selected = highlight.selected_text
         if not selected then return end
-        -- A selection that goes on over the page is kept as a highlight as the finger lifts, as in
-        -- Amazon's reader; the toolbar then acts on that highlight.
-        if Across.enabled() and Across.continues(ui, selected) then
-            local saved = Selection.save(ui)
-            selected = highlight.selected_text
-            selected.sboxes = ui.document:getScreenBoxesFromPositions(selected.pos0, selected.pos1, true)
-            UIManager:setDirty(ui.dialog, "ui")
-            Selection.show(ui, { boxes = selected.sboxes, highlight_index = saved })
-            return true
-        end
         Selection.show(ui, { boxes = selected.sboxes })
         return true
     end

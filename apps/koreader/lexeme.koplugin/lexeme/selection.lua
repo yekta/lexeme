@@ -250,7 +250,6 @@ local function saveSelection(ui)
     absorbOverlapping(ui)
     return ui.highlight:saveHighlight()
 end
-Selection.save = saveSelection
 
 function Selection:highlight()
     if self.highlight_index then

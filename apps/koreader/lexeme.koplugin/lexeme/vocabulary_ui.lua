@@ -307,6 +307,7 @@ function UI.lookUp(ui, entry, on_found)
                     for _, result in ipairs(dictionary:startSdcv(word, names, false) or {}) do
                         if not result.no_result and result.dict ~= "" then table.insert(results, prepared(result)) end
                     end
+                    results = Definition.closestFirst(word, results)
                 end
             end
             found[entry.id] = results

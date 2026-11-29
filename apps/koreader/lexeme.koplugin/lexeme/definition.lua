@@ -4,6 +4,7 @@ then the senses. Wiktionary's entries are trimmed to that: no regional pronuncia
 inflections line, attestation dates, synonym lines, obsolete senses, grammar labels, or
 sections other than the parts of speech.
 ]]
+local Utf8Proc = require("ffi/utf8proc")
 local util = require("util")
 
 local Definition = {}
@@ -142,6 +143,60 @@ function Definition.entries(word, results, dict)
         end
     end
     return table.concat(parts)
+end
+
+-- Whether the entry's headword line lists the word among its forms ("lulled" under "lull").
+local function listsForm(result, word)
+    local line = (result.definition or ""):match('<span class="headword%-line">.-</span></p>')
+    if not line then return false end
+    for class, form in line:gmatch('<b class="([^"]*)"[^>]*>(.-)</b>') do
+        if class:find("form-of", 1, true) and Utf8Proc.lowercase(form):find('bword://' .. word .. '"', 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+-- How much of the entry is left to show once it's trimmed: none for "farasola", whose only
+-- sense is obsolete.
+local function shownLength(result)
+    if not result.is_html then return #(result.definition or "") end
+    local body = trimWiktionary(result.definition or "")
+    return #body:gsub("<h4>.-</h4>", ""):gsub("<[^>]+>", ""):gsub("%s+", " "):gsub("^ $", "")
+end
+
+-- 1 for the word itself or a form of it ("lull" for "lulled"), 2 for another word it leads to
+-- ("flail", of which "frail" is a spelling), 3 for a phrase ("rigor mortis"), 4 for an entry with
+-- nothing to show.
+local function closeness(word, result)
+    local headword = result.word
+    if not headword or headword == "" then return 2 end
+    local w, h = Utf8Proc.lowercase(word), Utf8Proc.lowercase(headword)
+    if w == h or listsForm(result, w) then return 1 end
+    if require("lexeme/forms").describe(word, headword) then return 1 end
+    if h:find("%s") then return 3 end
+    return 2
+end
+
+-- Each dictionary's closest entries first, and those with nothing to show last; sdcv lists them
+-- in the dictionary's own order.
+function Definition.closestFirst(word, results)
+    if not word then return results end
+    local ranked, dict_order = {}, {}
+    for i, result in ipairs(results) do
+        local dict = result.dict or ""
+        dict_order[dict] = dict_order[dict] or i
+        ranked[i] = { result = result, i = i, dict = dict_order[dict],
+            closeness = shownLength(result) == 0 and 4 or closeness(word, result) }
+    end
+    table.sort(ranked, function(a, b)
+        if a.dict ~= b.dict then return a.dict < b.dict end
+        if a.closeness ~= b.closeness then return a.closeness < b.closeness end
+        return a.i < b.i
+    end)
+    local sorted = {}
+    for i, item in ipairs(ranked) do sorted[i] = item.result end
+    return sorted
 end
 
 -- The style the entries are shown in, after the dictionary's own.

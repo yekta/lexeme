@@ -231,7 +231,8 @@ from Amazon's "Request your data" export, copied to the Kindle's top folder
 go into KOReader's `statistics.sqlite3` as page visits: Amazon keeps no pages,
 so each book's sessions are spread over its pages in order. A book with a
 converted copy goes on the copy; any other is kept under `kindle:` and its
-Amazon id, as the Kindle import keys it. The stats count it like any reading,
+Amazon id. It asks first, since it changes reading time and streaks and replaces
+the last import. The stats count it like any reading,
 and the next sync sends everything again, so it reaches Lexeme too. Importing
 again replaces the last import (`lexeme_amazon_book` and `lexeme_amazon_page`
 record what it wrote). `scripts/import-amazon-history.sh Kindle.zip` does the

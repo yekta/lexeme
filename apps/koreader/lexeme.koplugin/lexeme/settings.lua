@@ -248,16 +248,24 @@ function Settings:importAmazonHistory()
     local Toast = require("lexeme/toast")
     local path = AmazonHistory.findExport(Books.homeDir())
     if not path then return Toast.show("Copy Kindle.zip to this Kindle first.") end
-    local done = Toast.busy("Importing your Amazon history…")
-    UIManager:nextTick(function()
-        local result, failure = AmazonHistory.import(path, Books.homeDir())
-        done()
-        if not result then return Toast.show(failure) end
-        local Sync = require("lexeme/sync")
-        Toast.show(string.format("Imported %s of reading in %d books.",
-            require("lexeme/streak").readingTime(result.seconds), result.books))
-        if Sync.isConnected() then Sync.soon() end
-    end)
+    require("lexeme/dialog"):new{
+        title = "Import Amazon reading history?",
+        message = "Your sessions in Amazon's reader and apps are added to this Kindle's reading time and "
+            .. "streak, and sent to Lexeme. They replace what an earlier import added.",
+        ok_text = "Import",
+        on_ok = function()
+            local done = Toast.busy("Importing your Amazon history…")
+            UIManager:nextTick(function()
+                local result, failure = AmazonHistory.import(path, Books.homeDir())
+                done()
+                if not result then return Toast.show(failure) end
+                local Sync = require("lexeme/sync")
+                Toast.show(string.format("Imported %s of reading in %d books.",
+                    require("lexeme/streak").readingTime(result.seconds), result.books))
+                if Sync.isConnected() then Sync.soon() end
+            end)
+        end,
+    }:show()
 end
 
 function Settings:integrationsPage()

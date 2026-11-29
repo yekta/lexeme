@@ -370,14 +370,6 @@ function Settings:lexemePage()
                 },
                 self:highlightsRow(),
                 {
-                    title = "Send from Amazon's reader",
-                    subtitle = Sync.sendsHighlights()
-                        and "Send the words you looked up, your highlights and the books you read in Amazon's reader."
-                        or "Send the words you looked up and the books you read in Amazon's reader.",
-                    tap = function() self:importHistory() end,
-                    chevron = true,
-                },
-                {
                     title = "Disconnect",
                     subtitle = "Stop syncing this Kindle. What's already in Lexeme stays there.",
                     tap = function() self:confirmDisconnect() end,
@@ -423,25 +415,6 @@ function Settings:decksPage()
             return rows
         end,
     }
-end
-
-function Settings:importHistory()
-    local Toast = require("lexeme/toast")
-    Toast.show("Reading what Amazon's reader kept…")
-    UIManager:nextTick(function()
-        local ok, result = pcall(require("lexeme/kindle_import").queue)
-        if not ok then
-            Toast.show("Couldn't read the Kindle's history.")
-            return
-        end
-        if require("lexeme/sync").sendsHighlights() then
-            Toast.show(string.format("Found %d words, %d highlights and %d books. Sending…",
-                result.lookups, result.highlights, result.books))
-        else
-            Toast.show(string.format("Found %d words and %d books. Sending…", result.lookups, result.books))
-        end
-        self:syncNow()
-    end)
 end
 
 function Settings:confirmDisconnect()

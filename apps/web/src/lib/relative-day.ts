@@ -20,6 +20,11 @@ export function formatSessionDay(date: number) {
   return formatDaysAgo(differenceInCalendarDays(now, date), "narrow");
 }
 
+/** What a search for a session's day can match: "Yesterday", "Sunday 29 November 2026", "29 Nov 2026". */
+export function sessionDayTexts(date: number) {
+  return [formatSessionDay(date), format(date, "EEEE d MMMM yyyy"), format(date, "d MMM yyyy")];
+}
+
 function formatDaysAgo(days: number, style: TStyle) {
   return capitalize(new Intl.RelativeTimeFormat("en", { numeric: "auto", style }).format(-days, "day"));
 }

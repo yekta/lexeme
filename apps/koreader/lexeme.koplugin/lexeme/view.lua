@@ -330,13 +330,27 @@ function View:show(refresh)
     UIManager:show(self, refresh or "ui")
 end
 
+local function readerOnTop()
+    local stack = UIManager._window_stack
+    local top = stack and stack[#stack]
+    local reader = require("apps/reader/readerui").instance
+    return top ~= nil and reader ~= nil and top.widget == reader
+end
+
+-- Without `refresh`, a panel over the page that leaves the page alone flashes the whole screen, when
+-- Settings > Reading options asks for it. Pass "ui" when another panel takes its place.
 function View:close(refresh)
     self:stopRepeat()
     UIManager:close(self, refresh or "ui", self.dimen)
+    if not refresh and require("lexeme/refresh").afterPanels() and readerOnTop() then
+        UIManager:setDirty(nil, "full")
+    end
     if self.on_close then self.on_close() end
 end
 
+-- A flashing refresh draws a new page: what was pressed on the old one isn't there to keep pressed.
 function View:refresh(kind)
+    if kind == "flashui" or kind == "full" then self.lingering = nil end
     UIManager:setDirty(self, kind or "ui", self.dimen)
 end
 

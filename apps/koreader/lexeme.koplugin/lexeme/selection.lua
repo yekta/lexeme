@@ -195,7 +195,7 @@ end
 
 function Selection:closeKeepingSelection()
     if self.html then self.html:free() end
-    View.close(self)
+    View.close(self, "ui")
     self:stopSearching()
 end
 
@@ -265,7 +265,7 @@ end
 function Selection:note()
     local index = self.highlight_index or saveSelection(self.ui)
     local item = index and self.ui.annotation.annotations[index]
-    self:close()
+    self:close("ui")
     if item then self.ui.highlight:editNote(index, item.note == nil) end
 end
 

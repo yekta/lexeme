@@ -8,7 +8,8 @@ local Button = require("lexeme/button")
 local D = require("lexeme/draw")
 local Footer = require("lexeme/footer")
 local Layout = require("lexeme/layout")
-local Refresh = require("lexeme/refresh")
+local ReaderOptions = require("lexeme/reader_options")
+local Rows = require("lexeme/rows")
 local View = require("lexeme/view")
 
 local Aa = View:extend{
@@ -466,57 +467,20 @@ end
 
 -- More ------------------------------------------------------------------------------
 
-local function modeLabel()
-    local mode = Footer.mode()
-    for _, m in ipairs(Footer.MODES) do
-        if m.key == mode then return m.label end
-    end
+function Aa:openPage(page)
+    self.page = page
+    self:refresh()
 end
 
 function Aa:paintMore(bb, x, top, w)
-    local rows = {
-        {
-            title = "Reading progress",
-            value = modeLabel(),
-            page = "reading_progress",
-        },
-        {
-            title = "Show clock while reading",
-            toggle = G_reader_settings:isTrue("lexeme_show_clock"),
-            tap = function() G_reader_settings:flipNilOrFalse("lexeme_show_clock") end,
-        },
-        {
-            title = Refresh.EVERY_PAGE_TURN,
-            subtitle = Refresh.EVERY_PAGE_TURN_NOTE,
-            toggle = Refresh.everyPageTurn(),
-            tap = Refresh.toggleEveryPageTurn,
-        },
-    }
-    local row_top = top
+    local rows = ReaderOptions.rows(function()
+        UIManager:setDirty(self.ui.dialog, "ui")
+        self:refresh()
+    end, "reading_progress")
     for _, row in ipairs(rows) do
-        local h = row.subtitle and D.s(146) or D.s(124)
-        local baseline = row_top + (row.subtitle and D.s(60) or D.s(72))
-        D.text(bb, x + D.s(36), baseline, D.face("bold", 28), row.title)
-        if row.subtitle then
-            D.text(bb, x + D.s(36), baseline + D.s(36), D.face("italic", 24), row.subtitle, D.BLACK, w - D.s(230))
-        end
-        if row.value then
-            D.textRight(bb, x + w - D.s(120), baseline, D.face("regular", 28), row.value)
-            chevron(bb, x + w - D.s(80), baseline - D.s(10))
-        else
-            C.toggle(bb, x + w - D.s(80), row_top + math.floor(h / 2), row.toggle)
-        end
-        self:hit(x, row_top, w, h, function()
-            if row.page then
-                self.page = row.page
-            else
-                row.tap()
-                UIManager:setDirty(self.ui.dialog, "ui")
-            end
-            self:refresh()
-        end)
-        row_top = row_top + h
-        D.rect(bb, x + D.s(36), row_top - D.s(2), w - D.s(150), D.s(2))
+        local h = Rows.height(row, w)
+        Rows.paint(self, bb, x, top, w, h, row)
+        top = top + h
     end
 end
 

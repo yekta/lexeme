@@ -3,9 +3,6 @@ local UIManager = require("ui/uimanager")
 
 local Refresh = {}
 
-Refresh.EVERY_PAGE_TURN = "Full refresh on every page turn"
-Refresh.EVERY_PAGE_TURN_NOTE = "Flash the screen on every page turn to clear ghosting."
-
 function Refresh.everyPageTurn()
     return UIManager:getRefreshRate() == 1
 end

@@ -1,4 +1,7 @@
 -- Sliders, toggles and radio buttons, painted into a View with tap targets.
+local Geom = require("ui/geometry")
+local UIManager = require("ui/uimanager")
+
 local D = require("lexeme/draw")
 
 local C = {}
@@ -7,12 +10,19 @@ local C = {}
 A track from x0 to x1 at centre line cy. `value` runs from min to max in steps of `step` (1
 unless given); tapping the track or the -/+ buttons calls on_change with the new value, and with
 `drag`, so does dragging the knob along it, at each new value it passes.
+
+With `settle` (and an `id` naming the slider in its view) a drag calls on_change once, with the value
+where the finger lifts: meanwhile the knob and its label follow the finger (view.slider_preview), for
+changes that take a while, such as laying a book out again. `preview_region` is what's redrawn as
+the knob moves, when more than the slider's row shows the preview.
 ]]
 function C.slider(view, bb, opts)
     local x0, x1, cy = opts.x0, opts.x1, opts.cy
     local steps = opts.max - opts.min
     local step = opts.step or 1
-    local fraction = steps > 0 and (opts.value - opts.min) / steps or 0
+    local preview = view.slider_preview
+    local value = preview and opts.id and preview.id == opts.id and preview.value or opts.value
+    local fraction = steps > 0 and (value - opts.min) / steps or 0
     local knob = opts.knob or D.s(46)
     local kx = math.floor(x0 + (x1 - x0) * fraction + 0.5)
     local thick, thin = opts.thick or D.s(6), opts.thin or D.s(2)
@@ -22,7 +32,7 @@ function C.slider(view, bb, opts)
     D.rect(bb, kx, cy - math.floor(thin / 2), x1 - kx + pad, thin)
     D.icon(bb, "knob", kx - math.floor(knob / 2), cy - math.floor(knob / 2), knob, knob)
     if opts.label then
-        D.textCenter(bb, kx, cy - math.floor(knob / 2) - D.s(17), D.face("regular", 29), tostring(opts.value))
+        D.textCenter(bb, kx, cy - math.floor(knob / 2) - D.s(17), D.face("regular", 29), tostring(value))
     end
     if opts.buttons then
         local minus_x, plus_x, size = x0 - D.s(107), x1 + D.s(78), D.s(33)
@@ -47,13 +57,35 @@ function C.slider(view, bb, opts)
         if not pos then return end
         opts.on_change(valueAt(pos))
     end
-    if opts.drag then
+    if opts.drag and opts.settle then
+        -- The slider's row, label and buttons included, redrawn as the knob moves.
+        local reach = opts.buttons and D.s(140) or knob
+        local row = opts.preview_region
+            or Geom:new{ x = x0 - reach, y = cy - knob - D.s(40), w = x1 - x0 + 2 * reach, h = 2 * knob + D.s(40) }
+        local last = opts.value
+        view:draggable(x0 - D.s(10), cy - D.s(45), x1 - x0 + D.s(20), D.s(90), function(pos, done)
+            local v = valueAt(pos)
+            if done then
+                view.slider_preview = nil
+                if v ~= opts.value then
+                    opts.on_change(v)
+                else
+                    UIManager:setDirty(view, "fast", row)
+                end
+                return
+            end
+            if v == last then return end
+            last = v
+            view.slider_preview = { id = opts.id, value = v }
+            UIManager:setDirty(view, "fast", row)
+        end)
+    elseif opts.drag then
         local last = opts.value
         view:draggable(x0 - D.s(10), cy - D.s(45), x1 - x0 + D.s(20), D.s(90), function(pos)
-            local value = valueAt(pos)
-            if value ~= last then
-                last = value
-                opts.on_change(value)
+            local v = valueAt(pos)
+            if v ~= last then
+                last = v
+                opts.on_change(v)
             end
         end)
     end

@@ -242,12 +242,13 @@ function Aa:paintFont(bb, x, top, w)
         self:refresh()
     end)
 
+    -- Dragged, the book is laid out again once, where the finger lifts.
     local function sliderRow(name, cy, value, min, max, on_change, step)
         D.text(bb, x + D.s(61), cy + D.s(11), label, name)
         C.slider(self, bb, {
             x0 = x + D.s(567), x1 = x + D.s(1072), cy = cy, min = min, max = max, value = value, step = step,
             knob = D.s(69), thick = D.s(10), thin = D.s(4), label = true, buttons = true, extend = true,
-            on_change = on_change,
+            drag = true, settle = true, id = name, on_change = on_change,
         })
     end
     sliderRow("Bold", top + D.s(1066 - 790), Layout.get("lexeme_bold"), 0, #Layout.WEIGHTS, function(v)
@@ -333,7 +334,7 @@ function Aa:paintSpacing(bb, x, top, w)
             C.slider(self, bb, {
                 x0 = x + D.s(237), x1 = x + D.s(919), cy = cy, min = 0, max = Layout.SPACING_LEVELS,
                 value = Layout.get(row.key), knob = D.s(69), thick = D.s(10), thin = D.s(4),
-                label = true, buttons = true, extend = true,
+                label = true, buttons = true, extend = true, drag = true, settle = true, id = row.key,
                 on_change = function(v)
                     row.set(self.ui, v)
                     self:changed()

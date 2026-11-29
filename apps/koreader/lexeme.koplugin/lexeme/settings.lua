@@ -238,12 +238,6 @@ function Settings:readingPage()
                         self:refresh()
                     end,
                 },
-                {
-                    title = "Import Amazon reading history",
-                    subtitle = "Count your reading in Amazon's reader and apps. Copy Kindle.zip from Amazon's "
-                        .. "\"Request your data\" to this Kindle first.",
-                    tap = function() self:importAmazonHistory() end,
-                },
             }
         end,
     }
@@ -255,16 +249,24 @@ function Settings:importAmazonHistory()
     local Toast = require("lexeme/toast")
     local path = AmazonHistory.findExport(Books.homeDir())
     if not path then return Toast.show("Copy Kindle.zip to this Kindle first.") end
-    local done = Toast.busy("Importing your Amazon history…")
-    UIManager:nextTick(function()
-        local result, failure = AmazonHistory.import(path, Books.homeDir())
-        done()
-        if not result then return Toast.show(failure) end
-        local Sync = require("lexeme/sync")
-        Toast.show(string.format("Imported %s of reading in %d books.",
-            require("lexeme/streak").readingTime(result.seconds), result.books))
-        if Sync.isConnected() then Sync.soon() end
-    end)
+    require("lexeme/dialog"):new{
+        title = "Import Amazon reading history?",
+        message = "Your sessions in Amazon's reader and apps are added to this Kindle's reading time and "
+            .. "streak, and sent to Lexeme. They replace what an earlier import added.",
+        ok_text = "Import",
+        on_ok = function()
+            local done = Toast.busy("Importing your Amazon history…")
+            UIManager:nextTick(function()
+                local result, failure = AmazonHistory.import(path, Books.homeDir())
+                done()
+                if not result then return Toast.show(failure) end
+                local Sync = require("lexeme/sync")
+                Toast.show(string.format("Imported %s of reading in %d books.",
+                    require("lexeme/streak").readingTime(result.seconds), result.books))
+                if Sync.isConnected() then Sync.soon() end
+            end)
+        end,
+    }:show()
 end
 
 function Settings:integrationsPage()
@@ -278,6 +280,28 @@ function Settings:integrationsPage()
                     subtitle = "Add words you read to your Lexeme decks and see your reading there.",
                     value = accountLabel(),
                     page = function() return self:lexemePage() end,
+                },
+                {
+                    icon = "history",
+                    title = "Amazon",
+                    subtitle = "Bring in the reading you did in Amazon's reader and apps.",
+                    page = function() return self:amazonPage() end,
+                },
+            }
+        end,
+    }
+end
+
+function Settings:amazonPage()
+    return {
+        title = "Amazon",
+        rows = function()
+            return {
+                {
+                    title = "Import reading history",
+                    subtitle = "Count your reading in Amazon's reader and apps. Copy Kindle.zip from Amazon's "
+                        .. "\"Request your data\" to this Kindle first.",
+                    tap = function() self:importAmazonHistory() end,
                 },
             }
         end,
@@ -377,14 +401,6 @@ function Settings:lexemePage()
                 },
                 self:highlightsRow(),
                 {
-                    title = "Send from Amazon's reader",
-                    subtitle = Sync.sendsHighlights()
-                        and "Send the words you looked up, your highlights and the books you read in Amazon's reader."
-                        or "Send the words you looked up and the books you read in Amazon's reader.",
-                    tap = function() self:importHistory() end,
-                    chevron = true,
-                },
-                {
                     title = "Disconnect",
                     subtitle = "Stop syncing this Kindle. What's already in Lexeme stays there.",
                     tap = function() self:confirmDisconnect() end,
@@ -430,25 +446,6 @@ function Settings:decksPage()
             return rows
         end,
     }
-end
-
-function Settings:importHistory()
-    local Toast = require("lexeme/toast")
-    Toast.show("Reading what Amazon's reader kept…")
-    UIManager:nextTick(function()
-        local ok, result = pcall(require("lexeme/kindle_import").queue)
-        if not ok then
-            Toast.show("Couldn't read the Kindle's history.")
-            return
-        end
-        if require("lexeme/sync").sendsHighlights() then
-            Toast.show(string.format("Found %d words, %d highlights and %d books. Sending…",
-                result.lookups, result.highlights, result.books))
-        else
-            Toast.show(string.format("Found %d words and %d books. Sending…", result.lookups, result.books))
-        end
-        self:syncNow()
-    end)
 end
 
 function Settings:confirmDisconnect()

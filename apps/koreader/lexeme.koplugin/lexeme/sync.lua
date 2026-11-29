@@ -179,7 +179,6 @@ local function syncAll()
     if not G_reader_settings:readSetting("lexeme_user_email") then Sync.fetchAccount() end
     local since = G_reader_settings:readSetting("lexeme_sync_version") == SYNC_VERSION
         and Sync.lastSyncedAt() or 0
-    require("lexeme/kindle_import").catchUp()
     local reader = require("apps/reader/readerui").instance
     Locations.recordClosedBooks(reader and reader.document and reader.document.file)
     local everything = Reading.snapshot(since)

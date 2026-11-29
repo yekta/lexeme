@@ -176,8 +176,7 @@ end
 
 --[[
 The books read, by the key syncing knows each by: a converted copy's when there is one, or else
-"kindle:" and the Amazon id, as the Kindle import keys them. Titles read under the same key are
-one book.
+"kindle:" and the Amazon id. Titles read under the same key are one book.
 ]]
 local function booksRead(conn, files, home_dir)
     local catalog = {}

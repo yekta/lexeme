@@ -18,6 +18,7 @@ import {
   GENERATE_CARD_EXCLUDE_FRONTS_LIMIT,
   DEFAULT_DAILY_GOAL_MINUTES,
   DEFAULT_DAY_STARTS_AT,
+  DEFAULT_HIDE_SHORT_SESSIONS,
   Rating,
   computeStudyBuckets,
   computeTrueRetention,
@@ -32,6 +33,7 @@ import {
   reviewLogToDbRow,
   secondsByDayAtOffset,
   streakEndingOn,
+  withoutShortSessions,
   type DeckExport,
   type FSRS,
   type Grade,
@@ -113,6 +115,18 @@ async function recentLogs(userId: string, now: number) {
 
 /** Where words from an e-reader go when the device hasn't picked a deck. */
 const DEVICE_DECK_NAME = "Kindle";
+
+/** The page reads that count toward reading time: all of them, or none from short sessions while the user hides those. */
+async function countedReads(userId: string, settings?: typeof readingGoals.$inferSelect) {
+  const goal = settings ?? (await db.select().from(readingGoals).where(eq(readingGoals.user_id, userId)))[0];
+  const rows = await db
+    .select({ book_id: pageReads.book_id, started_at: pageReads.started_at, seconds: pageReads.seconds })
+    .from(pageReads)
+    .where(eq(pageReads.user_id, userId));
+  const reads = rows.map((read) => ({ ...read, started_at: read.started_at.getTime() }));
+  if (!(goal?.hide_short_sessions ?? DEFAULT_HIDE_SHORT_SESSIONS)) return reads;
+  return withoutShortSessions(reads);
+}
 
 async function deviceDeck(userId: string) {
   const [existing] = await db
@@ -623,12 +637,10 @@ export const operations: TOperation[] = [
         .from(books)
         .where(eq(books.user_id, caller.userId))
         .orderBy(sql`${books.last_read_at} desc nulls last`, asc(books.title));
-      const timeRead = await db
-        .select({ book_id: pageReads.book_id, seconds: sql<number>`coalesce(sum(${pageReads.seconds}), 0)::int` })
-        .from(pageReads)
-        .where(eq(pageReads.user_id, caller.userId))
-        .groupBy(pageReads.book_id);
-      const secondsByBook = new Map(timeRead.map((row) => [row.book_id, row.seconds]));
+      const secondsByBook = new Map<string, number>();
+      for (const read of await countedReads(caller.userId)) {
+        secondsByBook.set(read.book_id, (secondsByBook.get(read.book_id) ?? 0) + read.seconds);
+      }
       return {
         books: rows.map((book) => ({
           id: book.id,
@@ -651,7 +663,7 @@ export const operations: TOperation[] = [
     name: "get-reading-settings",
     title: "Get reading settings",
     description:
-      "How the user reads: the daily goal in minutes and the minute past midnight a reading day starts at, for the streak, and whether places in books show as Kindle locations or pages (position_unit), with when that was last chosen. E-readers read it to show places the way the user last chose, on whichever device.",
+      "How the user reads: the daily goal in minutes and the minute past midnight a reading day starts at, for the streak; whether places in books show as Kindle locations or pages (position_unit), with when that was last chosen; and whether sessions under two minutes are left out of reading time and session lists (hide_short_sessions), with when that was last chosen. E-readers read it to follow the user's latest choices, made on whichever device.",
     role: "viewer",
     method: "GET",
     path: "/reading/settings",
@@ -663,6 +675,8 @@ export const operations: TOperation[] = [
         day_starts_at: settings?.day_starts_at ?? DEFAULT_DAY_STARTS_AT,
         position_unit: settings?.position_unit ?? "location",
         position_unit_changed_at: settings?.position_unit_changed_at?.toISOString() ?? null,
+        hide_short_sessions: settings?.hide_short_sessions ?? DEFAULT_HIDE_SHORT_SESSIONS,
+        hide_short_sessions_changed_at: settings?.hide_short_sessions_changed_at?.toISOString() ?? null,
       };
     },
   }),
@@ -671,7 +685,7 @@ export const operations: TOperation[] = [
     name: "get-reading-days",
     title: "Get reading days",
     description:
-      "Time read on each of the last days, oldest first, with the daily goal, the streak (consecutive days that reached the goal, up to today), all the time ever read, and how many books are finished, in all and this year. Days are cut on the clock utc_offset_minutes ahead of UTC.",
+      "Time read on each of the last days, oldest first, with the daily goal, the streak (consecutive days that reached the goal, up to today), all the time ever read, and how many books are finished, in all and this year. Days are cut on the clock utc_offset_minutes ahead of UTC. Sessions under two minutes don't count while the user hides them (hide_short_sessions).",
     role: "viewer",
     method: "GET",
     path: "/reading/days",
@@ -683,15 +697,8 @@ export const operations: TOperation[] = [
       const [goal] = await db.select().from(readingGoals).where(eq(readingGoals.user_id, caller.userId));
       const dailyMinutes = goal?.daily_minutes ?? DEFAULT_DAILY_GOAL_MINUTES;
       const dayStartsAt = goal?.day_starts_at ?? DEFAULT_DAY_STARTS_AT;
-      const reads = await db
-        .select({ started_at: pageReads.started_at, seconds: pageReads.seconds })
-        .from(pageReads)
-        .where(eq(pageReads.user_id, caller.userId));
-      const totals = secondsByDayAtOffset(
-        reads.map((read) => ({ started_at: read.started_at.getTime(), seconds: read.seconds })),
-        input.utc_offset_minutes,
-        dayStartsAt,
-      );
+      const reads = await countedReads(caller.userId, goal);
+      const totals = secondsByDayAtOffset(reads, input.utc_offset_minutes, dayStartsAt);
       const today = dayKeyAtOffset(Date.now(), input.utc_offset_minutes, dayStartsAt);
       const finished = await db
         .select({ finished_at: books.finished_at })
@@ -716,7 +723,7 @@ export const operations: TOperation[] = [
     name: "get-reading-hours",
     title: "Get reading by hour",
     description:
-      "When in the day the user reads: seconds read in each hour (hours[0] is midnight to 1 AM) over the last days, or all time without days, with the time read and the reading days in that range. Hours and days are on the clock utc_offset_minutes ahead of UTC.",
+      "When in the day the user reads: seconds read in each hour (hours[0] is midnight to 1 AM) over the last days, or all time without days, with the time read and the reading days in that range. Hours and days are on the clock utc_offset_minutes ahead of UTC. Sessions under two minutes don't count while the user hides them (hide_short_sessions).",
     role: "viewer",
     method: "GET",
     path: "/reading/hours",
@@ -727,18 +734,10 @@ export const operations: TOperation[] = [
     run: async (caller, input) => {
       const [goal] = await db.select().from(readingGoals).where(eq(readingGoals.user_id, caller.userId));
       const dayStartsAt = goal?.day_starts_at ?? DEFAULT_DAY_STARTS_AT;
-      const reads = await db
-        .select({ started_at: pageReads.started_at, seconds: pageReads.seconds })
-        .from(pageReads)
-        .where(eq(pageReads.user_id, caller.userId));
+      const reads = await countedReads(caller.userId, goal);
       const today = dayKeyAtOffset(Date.now(), input.utc_offset_minutes, dayStartsAt);
       const sinceDay = input.days ? daysEndingOn(new Map(), today, input.days)[0]?.day : undefined;
-      return readingByHour(
-        reads.map((read) => ({ started_at: read.started_at.getTime(), seconds: read.seconds })),
-        input.utc_offset_minutes,
-        dayStartsAt,
-        sinceDay,
-      );
+      return readingByHour(reads, input.utc_offset_minutes, dayStartsAt, sinceDay);
     },
   }),
 

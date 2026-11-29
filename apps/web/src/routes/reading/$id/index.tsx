@@ -1,4 +1,4 @@
-import { formatLocation, formatReadingTime, readingSpeed, type TPositionUnit } from "@lexeme/shared";
+import { formatLocation, formatReadingTime, readingSpeed, type TPageRead, type TPositionUnit } from "@lexeme/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { ClockIcon, HighlighterIcon, LanguagesIcon } from "lucide-react";
 
@@ -20,7 +20,6 @@ import {
   useIsCard,
   usePositionUnit,
   type TBook,
-  type TReadingSession,
 } from "@/hooks/data/use-reading";
 import { formatRelativeDay } from "@/lib/relative-day";
 
@@ -46,7 +45,7 @@ function BookPage() {
   const { id } = Route.useParams();
   const reading = useBookReading(id);
   const isCard = useIsCard();
-  const { book, days, sessions, highlights, words } = reading;
+  const { book, reads, days, sessions, highlights, words } = reading;
   const totalSeconds = days.reduce((sum, d) => sum + d.seconds, 0);
 
   return (
@@ -57,7 +56,7 @@ function BookPage() {
         !reading.isPending && <p className="text-muted-foreground">This book isn't in your reading data.</p>
       ) : (
         <>
-          <BookHeader book={book} totalSeconds={totalSeconds} daysRead={days.length} sessions={sessions} />
+          <BookHeader book={book} totalSeconds={totalSeconds} daysRead={days.length} reads={reads} />
 
           <section className="flex flex-col gap-3">
             <SectionTitle title="Sessions" count={sessions.length} />
@@ -116,15 +115,15 @@ function BookHeader({
   book,
   totalSeconds,
   daysRead,
-  sessions,
+  reads,
 }: {
   book: TBook;
   totalSeconds: number;
   daysRead: number;
-  sessions: readonly TReadingSession[];
+  reads: readonly TPageRead[];
 }) {
   const { unit } = usePositionUnit();
-  const speed = formatSpeed(sessions, unit);
+  const speed = formatSpeed(reads, unit);
   const percent = Math.round((book.progress ?? 0) * 100);
   const finished = book.status === "finished";
   const description = book.description ? plainText(book.description) : null;
@@ -174,10 +173,10 @@ function BookHeader({
   );
 }
 
-function formatSpeed(sessions: readonly TReadingSession[], unit: TPositionUnit) {
-  const locationsPerHour = unit === "location" ? readingSpeed(sessions, "location") : null;
+function formatSpeed(reads: readonly TPageRead[], unit: TPositionUnit) {
+  const locationsPerHour = unit === "location" ? readingSpeed(reads, "location") : null;
   if (locationsPerHour != null) return `${formatLocation(locationsPerHour)} loc/h`;
-  const pagesPerHour = readingSpeed(sessions, "page");
+  const pagesPerHour = readingSpeed(reads, "page");
   if (pagesPerHour == null) return null;
   return `${pagesPerHour} page/h`;
 }

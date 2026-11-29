@@ -1,6 +1,6 @@
 import type { TPositionUnit } from "@lexeme/shared";
 import { useForm } from "@tanstack/react-form";
-import { BookOpenIcon, FlameIcon, MapPinIcon, SettingsIcon } from "lucide-react";
+import { BookOpenIcon, FlameIcon, MapPinIcon, SettingsIcon, TimerOffIcon } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
 
@@ -19,11 +19,18 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuItemText,
+  DropdownMenuSwitchItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { FormInput } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { usePositionUnit, useReadingGoal, useUpdateReadingGoal, type TReadingGoal } from "@/hooks/data/use-reading";
+import {
+  useHideShortSessions,
+  usePositionUnit,
+  useReadingGoal,
+  useUpdateReadingGoal,
+  type TReadingGoal,
+} from "@/hooks/data/use-reading";
 
 const goalSchema = z.object({
   daily_minutes: z.number().int("Whole minutes only").min(1, "At least 1 minute").max(24 * 60, "At most 24 hours"),
@@ -43,12 +50,13 @@ const UNIT_META: Record<TPositionUnit, { label: string; icon: React.ElementType 
   page: { label: "Pages", icon: BookOpenIcon },
 };
 
-/** The Reading page's settings menu, by its title: progress units and the streak's settings. */
+/** The Reading page's settings menu, by its title: progress units, short sessions and the streak's settings. */
 export function ReadingSettingsMenu() {
   const [isStreakOpen, setIsStreakOpen] = useState(false);
   const { goal, isPending } = useReadingGoal();
   const { unit, setUnit } = usePositionUnit();
   const { label, icon: UnitIcon } = UNIT_META[unit];
+  const { hide, setHide } = useHideShortSessions();
 
   return (
     <>
@@ -68,6 +76,10 @@ export function ReadingSettingsMenu() {
             <UnitIcon className="size-5 shrink-0" />
             <DropdownMenuItemText>Progress Units: {label}</DropdownMenuItemText>
           </DropdownMenuItem>
+          <DropdownMenuSwitchItem checked={hide} onCheckedChange={setHide}>
+            <TimerOffIcon className="size-5 shrink-0" />
+            <DropdownMenuItemText>Hide Short Sessions</DropdownMenuItemText>
+          </DropdownMenuSwitchItem>
           <DropdownMenuItem onClick={() => setIsStreakOpen(true)}>
             <FlameIcon className="size-5 shrink-0" />
             <DropdownMenuItemText>Streak Settings</DropdownMenuItemText>

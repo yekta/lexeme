@@ -1,0 +1,2 @@
+ALTER TABLE "reading_goals" ADD COLUMN "hide_short_sessions" boolean DEFAULT true NOT NULL;--> statement-breakpoint
+ALTER TABLE "reading_goals" ADD COLUMN "hide_short_sessions_changed_at" timestamp with time zone;

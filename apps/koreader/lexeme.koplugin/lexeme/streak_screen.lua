@@ -38,7 +38,7 @@ function StreakScreen:render(bb, x, y, w, h)
     D.text(bb, left, y + D.s(470), face, string.format("Your goal of %s a day was reached on %s of the last %d.",
         Streak.readingTime(goal), days(reached), #reading.days), D.BLACK, w - D.s(72))
     require("lexeme/shell").paintReadingCalendar(bb, x, y + D.s(560), w, reading)
-    self:paintNote(bb, x, y, w, h, is_lexeme and StatsPage.LEXEME_NOTE or StatsPage.LOCAL_DAYS_NOTE)
+    self:paintNote(bb, x, y, w, h, is_lexeme and StatsPage.LEXEME_NOTE or StatsPage.LOCAL_NOTE)
 end
 
 function StreakScreen.open()

@@ -90,7 +90,7 @@ function DaysScreen:render(bb, x, y, w, h)
     local bars = range.days and dayBars(days) or monthBars(days)
     self:paintSummary(bb, x, y, w, range, all, days, bars)
     self:paintChart(bb, x, y, w, bars, range.gap)
-    self:paintNote(bb, x, y, w, h, is_lexeme and StatsPage.LEXEME_NOTE or StatsPage.LOCAL_DAYS_NOTE)
+    self:paintNote(bb, x, y, w, h, is_lexeme and StatsPage.LEXEME_NOTE or StatsPage.LOCAL_NOTE)
 end
 
 function DaysScreen:paintSummary(bb, x, y, w, range, all, days, bars)

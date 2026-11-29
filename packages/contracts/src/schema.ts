@@ -246,7 +246,7 @@ const bookRelationships = relationships(books, ({ many }) => ({
   lookups: many({ sourceField: ["id"], destField: ["book_id"], destSchema: lookups }),
 }));
 
-/** What counts as a day read, and whether places show as pages or locations; a user without a row uses the defaults. */
+/** What counts as a day read, whether places show as pages or locations, and whether short sessions are hidden; a user without a row uses the defaults. */
 const readingGoals = table("reading_goals")
   .columns({
     user_id: string(),
@@ -256,6 +256,8 @@ const readingGoals = table("reading_goals")
     /** "location" | "page" */
     position_unit: string(),
     position_unit_changed_at: number().optional(),
+    hide_short_sessions: boolean(),
+    hide_short_sessions_changed_at: number().optional(),
     created_at: number(),
     updated_at: number(),
   })

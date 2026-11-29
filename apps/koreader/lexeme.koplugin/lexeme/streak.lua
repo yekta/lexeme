@@ -85,6 +85,39 @@ local function noonOf(key)
     return os.time{ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12 }
 end
 
+Streak.SHORT_SESSION_SECONDS = 2 * 60
+local SESSION_GAP_SECONDS = 10 * 60
+
+-- Whether sessions under SHORT_SESSION_SECONDS are left out of reading time, as chosen here or in Lexeme.
+function Streak.hidesShortSessions()
+    return G_reader_settings:nilOrTrue("lexeme_hide_short_sessions")
+end
+
+--[[
+SQL for the page visits since `since` that count toward reading time, as (id_book, start_time,
+duration): all of them, or, while short sessions are hidden, those in a book's sessions (visits with
+no pause over SESSION_GAP_SECONDS) of SHORT_SESSION_SECONDS or more, as Lexeme counts them. Sessions
+are worked out from a day before `since`, so one under way then isn't cut short.
+]]
+local function countedVisits(since)
+    if not Streak.hidesShortSessions() then
+        return string.format("SELECT id_book, start_time, duration FROM page_stat_data WHERE start_time >= %d", since)
+    end
+    return string.format([[
+        WITH visits AS (
+            SELECT rowid AS visit, id_book, start_time, duration, max(start_time + duration) OVER (PARTITION BY id_book
+                ORDER BY start_time, rowid ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS before_end
+            FROM page_stat_data WHERE start_time >= %d),
+        sessions AS (
+            SELECT id_book, start_time, duration, sum(before_end IS NULL OR start_time - before_end > %d)
+                OVER (PARTITION BY id_book ORDER BY start_time, visit ROWS UNBOUNDED PRECEDING) AS session
+            FROM visits),
+        long AS (SELECT id_book, session FROM sessions GROUP BY 1, 2 HAVING total(duration) >= %d)
+        SELECT id_book, start_time, duration FROM sessions JOIN long USING (id_book, session)
+        WHERE start_time >= %d]],
+        math.max(0, since - 86400), SESSION_GAP_SECONDS, Streak.SHORT_SESSION_SECONDS, since)
+end
+
 -- Seconds read on this Kindle per day since `since`, from KOReader's statistics.
 local function readHere(since, day_starts_at)
     local path = DataStorage:getSettingsDir() .. "/statistics.sqlite3"
@@ -92,7 +125,7 @@ local function readHere(since, day_starts_at)
     if lfs.attributes(path, "mode") ~= "file" then return totals end
     local conn = require("lua-ljsqlite3/init").open(path)
     local ok, columns = pcall(conn.exec, conn, string.format(
-        "SELECT start_time, duration FROM page_stat_data WHERE start_time >= %d;", since))
+        "SELECT start_time, duration FROM (%s);", countedVisits(since)))
     conn:close()
     if not ok or not columns then return totals end
     for i = 1, #columns[1] do
@@ -127,7 +160,8 @@ function Streak.summary()
     local now = os.time()
     local stamp = table.concat({ dayKey(now, 0),
         lfs.attributes(DataStorage:getSettingsDir() .. "/lexeme_streak.lua", "modification") or 0,
-        lfs.attributes(DataStorage:getSettingsDir() .. "/statistics.sqlite3", "modification") or 0 }, "/")
+        lfs.attributes(DataStorage:getSettingsDir() .. "/statistics.sqlite3", "modification") or 0,
+        tostring(Streak.hidesShortSessions()) }, "/")
     if kept_summary and kept_summary.stamp == stamp and now - kept_summary.at < 60 then return kept_summary.summary end
     local summary = Streak.summaryNow()
     kept_summary = { stamp = stamp, at = now, summary = summary }
@@ -184,11 +218,8 @@ function Streak.readingTime(seconds)
 end
 
 -- Local stats ------------------------------------------------------------------
--- KOReader's page visits, the imported Amazon history among them (lexeme/amazon_history). A day
--- counts once its reading passes MIN_DAY_SECONDS, all of it, so opening a book to try a font isn't
--- a reading day.
-
-Streak.MIN_DAY_SECONDS = 2 * 60
+-- KOReader's page visits, the imported Amazon history among them (lexeme/amazon_history), without
+-- short sessions while those are hidden, so opening a book to try a font isn't reading.
 
 local function statisticsPath()
     return DataStorage:getSettingsDir() .. "/statistics.sqlite3"
@@ -213,9 +244,10 @@ end
 Seconds read on each day, from KOReader's page visits. Adding up tens of thousands of visits takes a
 while on a Kindle, so the days are kept, though nothing is taken to stay as it was: visits are
 deleted and changed as well as added (a statistics reset or sync, an import replaced, days cleared).
-- Every day is counted afresh each time KOReader starts, and when the time zone changes.
-- When the statistics file changes, the visits added since (KOReader gives each a higher rowid) are
-  counted on their own, which keeps Home quick after a book.
+- Every day is counted afresh each time KOReader starts, and when the time zone or the short-session
+  setting changes.
+- When the statistics file changes, the days from the one before the first visit added since
+  (KOReader gives each a higher rowid) are counted again, which keeps Home quick after a book.
 - A moment later, while the Kindle is idle, the kept days are checked against every visit: their
   number, total time and start times. If they differ, every day is counted again and Home repaints.
 ]]
@@ -262,18 +294,30 @@ local function importedStamp(conn)
     return table.concat(parts, ":")
 end
 
--- Every day counted afresh, with what the check compares: the visits' number, time and start times.
+-- Counts the days from `since` on into `seconds`.
+local function countDays(conn, since, seconds)
+    local columns = conn:exec(string.format(
+        "SELECT date(start_time, 'unixepoch', 'localtime'), total(duration) FROM (%s) GROUP BY 1;",
+        countedVisits(since)))
+    for i = 1, columns and #columns[1] or 0 do seconds[columns[1][i]] = tonumber(columns[2][i]) or 0 end
+end
+
+-- The visits' number, time and start times, which the check compares, from those matching `where`.
+local function addTotals(conn, kept, where)
+    local columns = conn:exec("SELECT count(*), total(duration), total(start_time), min(start_time) "
+        .. "FROM page_stat_data " .. where .. ";")
+    kept.rows = kept.rows + (tonumber(columns[1][1]) or 0)
+    kept.time = kept.time + (tonumber(columns[2][1]) or 0)
+    kept.starts = kept.starts + (tonumber(columns[3][1]) or 0)
+    return tonumber(columns[4][1])
+end
+
+-- Every day counted afresh, with what the check compares.
 local function countAll(conn, version)
-    local fresh = { zone = utcOffsetMinutes(), seconds = {}, rows = 0, time = 0, starts = 0, version = version }
-    local columns = conn:exec([[SELECT date(start_time, 'unixepoch', 'localtime'), total(duration), count(*),
-        total(start_time) FROM page_stat_data GROUP BY 1;]])
-    for i = 1, columns and #columns[1] or 0 do
-        local seconds = tonumber(columns[2][i]) or 0
-        fresh.seconds[columns[1][i]] = seconds
-        fresh.time = fresh.time + seconds
-        fresh.rows = fresh.rows + tonumber(columns[3][i])
-        fresh.starts = fresh.starts + (tonumber(columns[4][i]) or 0)
-    end
+    local fresh = { zone = utcOffsetMinutes(), hide = Streak.hidesShortSessions(), seconds = {}, rows = 0,
+        time = 0, starts = 0, version = version }
+    countDays(conn, 0, fresh.seconds)
+    addTotals(conn, fresh, "")
     fresh.last = numberOf(conn, "SELECT coalesce(max(rowid), 0) FROM page_stat_data;")
     fresh.newest = visitAt(conn, fresh.last)
     fresh.imported = importedStamp(conn)
@@ -285,13 +329,16 @@ local function addNew(conn, kept)
     local last = numberOf(conn, "SELECT coalesce(max(rowid), 0) FROM page_stat_data;")
     if last < kept.last or visitAt(conn, kept.last) ~= kept.newest then return false end
     if last > kept.last then
-        local added = conn:exec(string.format(
-            "SELECT start_time, duration FROM page_stat_data WHERE rowid > %d;", kept.last))
-        for i = 1, added and #added[1] or 0 do
-            local at, seconds = tonumber(added[1][i]) or 0, tonumber(added[2][i]) or 0
-            local key = os.date("%Y-%m-%d", at)
-            kept.seconds[key] = (kept.seconds[key] or 0) + seconds
-            kept.rows, kept.time, kept.starts = kept.rows + 1, kept.time + seconds, kept.starts + at
+        local first = addTotals(conn, kept, "WHERE rowid > " .. kept.last)
+        if first then
+            -- A new visit can make a session long enough to count, one that began the day before too.
+            local t = os.date("*t", first)
+            local since = os.time{ year = t.year, month = t.month, day = t.day - 1, hour = 0 }
+            local from = os.date("%Y-%m-%d", since)
+            for key in pairs(kept.seconds) do
+                if key >= from then kept.seconds[key] = nil end
+            end
+            countDays(conn, since, kept.seconds)
         end
         kept.last, kept.newest = last, visitAt(conn, last)
         kept.version = kept.version + 1
@@ -308,12 +355,17 @@ local function matches(conn, kept)
         and tonumber(columns[3][1]) == kept.starts and tonumber(columns[4][1]) == kept.last
 end
 
+-- Whether kept days were counted on the clock and with the short-session setting there are now.
+local function isCurrent(kept)
+    return kept.zone == utcOffsetMinutes() and kept.hide == Streak.hidesShortSessions()
+end
+
 local function checkDays()
     local kept = counted
     if not kept or lfs.attributes(statisticsPath(), "mode") ~= "file" then return end
     local version = kept.version
     local ok, fresh = withStatistics(function(conn)
-        if kept.zone == utcOffsetMinutes() and addNew(conn, kept) and matches(conn, kept) then return kept end
+        if isCurrent(kept) and addNew(conn, kept) and matches(conn, kept) then return kept end
         return countAll(conn, version + 1)
     end)
     if not ok or counted ~= kept then return end
@@ -332,9 +384,9 @@ local function daysCounted()
         return { seconds = {}, version = 0 }
     end
     local stamp, now, kept = statisticsStamp(), os.time(), counted
-    if kept and kept.stamp == stamp and now - kept.checked < 60 then return kept end
+    if kept and isCurrent(kept) and kept.stamp == stamp and now - kept.checked < 60 then return kept end
     local ok, result, quick = withStatistics(function(conn)
-        if kept and kept.zone == utcOffsetMinutes() and addNew(conn, kept) then return kept, true end
+        if kept and isCurrent(kept) and addNew(conn, kept) then return kept, true end
         return countAll(conn, (kept and kept.version or 0) + 1), false
     end)
     if not ok then
@@ -352,11 +404,11 @@ local function daysCounted()
     return result
 end
 
--- Seconds read on each day ("YYYY-MM-DD"), only the days that pass MIN_DAY_SECONDS.
+-- Seconds read on each day ("YYYY-MM-DD"), only the days read.
 local function readingDays()
     local days = {}
     for key, seconds in pairs(daysCounted().seconds) do
-        if seconds >= Streak.MIN_DAY_SECONDS then days[key] = seconds end
+        if seconds > 0 then days[key] = seconds end
     end
     return days
 end
@@ -419,7 +471,7 @@ local cached
 function Streak.localSummary()
     local now = os.time()
     local stamp = table.concat({ dayKey(now, 0), lfs.attributes(statisticsPath(), "modification") or 0,
-        counted and counted.version or 0 }, "/")
+        counted and counted.version or 0, tostring(Streak.hidesShortSessions()) }, "/")
     if cached and cached.stamp == stamp and now - cached.at < 60 then return cached.summary end
     local read = readingDays()
     local total = 0
@@ -456,8 +508,8 @@ end
 --[[
 Reading by hour of the day over the last `days` days, or all time when nil: `hours[1]`
 is midnight to 1 AM, in seconds; `total` and `days` are the time and the reading days in
-the range. A stretch running past the hour is split between the hours, and days that
-don't pass MIN_DAY_SECONDS are left out, as on Home.
+the range. A stretch running past the hour is split between the hours, and short sessions are left
+out while they're hidden, as on Home.
 ]]
 local kept_hours = {}
 
@@ -480,7 +532,7 @@ function Streak.hours(days)
         end
     end
     local columns = columnsOf(string.format(
-        "SELECT start_time, duration FROM page_stat_data WHERE start_time >= %d ORDER BY start_time;", since))
+        "SELECT start_time, duration FROM (%s) ORDER BY start_time;", countedVisits(since)))
     -- Within a day of 24 hours, a visit's hour comes from the day's start: only a new day asks the clock.
     local key, start, stop, regular
     for i = 1, columns and #columns[1] or 0 do
@@ -493,19 +545,17 @@ function Streak.hours(days)
                 stop = os.time{ year = t.year, month = t.month, day = t.day + 1, hour = 0 }
                 regular = stop - start == 86400
             end
-            if read[key] then
-                while left > 0 do
-                    local hour, part
-                    if regular and at < stop then
-                        hour = math.floor((at - start) / 3600)
-                        part = math.min(left, start + (hour + 1) * 3600 - at)
-                    else
-                        local t = os.date("*t", at)
-                        hour, part = t.hour, math.min(left, 3600 - t.min * 60 - t.sec)
-                    end
-                    result.hours[hour + 1] = result.hours[hour + 1] + part
-                    at, left = at + part, left - part
+            while left > 0 do
+                local hour, part
+                if regular and at < stop then
+                    hour = math.floor((at - start) / 3600)
+                    part = math.min(left, start + (hour + 1) * 3600 - at)
+                else
+                    local t = os.date("*t", at)
+                    hour, part = t.hour, math.min(left, 3600 - t.min * 60 - t.sec)
                 end
+                result.hours[hour + 1] = result.hours[hour + 1] + part
+                at, left = at + part, left - part
             end
         end
     end
@@ -572,7 +622,9 @@ function Streak.localBooks()
             book.finished_at = math.max(book.finished_at or 0, finished_at)
         end
     end
-    local stats = columnsOf("SELECT title, authors, total_read_time FROM book;")
+    local stats = columnsOf(string.format([[SELECT b.title, b.authors, coalesce(v.seconds, 0) FROM book b
+        LEFT JOIN (SELECT id_book, total(duration) AS seconds FROM (%s) GROUP BY id_book) v ON v.id_book = b.id;]],
+        countedVisits(0)))
     for i = 1, stats and #stats[1] or 0 do add(stats[1][i], stats[2][i], stats[3][i]) end
     for _, book in pairs(finishedBooks()) do add(book.title, book.authors, 0, book.at) end
     return books

@@ -176,6 +176,13 @@
       "when": 1795787899336,
       "tag": "0024_position_unit_changed_at",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795957824860,
+      "tag": "0025_hide_short_sessions",
+      "breakpoints": true
     }
   ]
 }

@@ -16,6 +16,7 @@ import {
   FSRS_DEFAULT_W,
   DEFAULT_DAILY_GOAL_MINUTES,
   DEFAULT_DAY_STARTS_AT,
+  DEFAULT_HIDE_SHORT_SESSIONS,
   estimatedPageLocations,
   POSITION_UNITS,
   type TPositionUnit,
@@ -233,6 +234,9 @@ export const syncReadingArgs = z.object({
   /** Whether Lexeme shows places as locations or pages, as chosen on the device, and when it was chosen there. */
   position_unit: z.enum(POSITION_UNITS).nullish(),
   position_unit_changed_at: epochMs.nullish(),
+  /** Whether sessions under two minutes are left out of reading time and lists, as chosen on the device, and when. */
+  hide_short_sessions: z.boolean().nullish(),
+  hide_short_sessions_changed_at: epochMs.nullish(),
 });
 
 export const readingGoalArgs = z.object({
@@ -242,6 +246,8 @@ export const readingGoalArgs = z.object({
 });
 
 export const positionUnitArgs = z.object({ position_unit: z.enum(POSITION_UNITS) });
+
+export const hideShortSessionsArgs = z.object({ hide_short_sessions: z.boolean() });
 
 /** A reading session is a book's page visits that started between `started_at` and `ended_at`. */
 export const deleteReadingSessionArgs = z
@@ -253,6 +259,8 @@ type TReadingSettings = {
   day_starts_at: number;
   position_unit: TPositionUnit;
   position_unit_changed_at: number;
+  hide_short_sessions: boolean;
+  hide_short_sessions_changed_at: number;
 };
 
 /** Changes some of the user's reading settings; the rest keep their values, or the defaults for a new row. */
@@ -265,6 +273,8 @@ async function saveReadingSettings(tx: Transaction, user_id: string, changes: Pa
     day_starts_at: existing?.day_starts_at ?? DEFAULT_DAY_STARTS_AT,
     position_unit: existing?.position_unit ?? "location",
     position_unit_changed_at: existing?.position_unit_changed_at ?? undefined,
+    hide_short_sessions: existing?.hide_short_sessions ?? DEFAULT_HIDE_SHORT_SESSIONS,
+    hide_short_sessions_changed_at: existing?.hide_short_sessions_changed_at ?? undefined,
     ...changes,
     created_at: existing?.created_at ?? now,
     updated_at: now,
@@ -276,6 +286,13 @@ async function choosePositionUnit(tx: Transaction, user_id: string, position_uni
   const existing = await tx.run(zql.reading_goals.where("user_id", user_id).one());
   if (existing?.position_unit_changed_at != null && existing.position_unit_changed_at >= changed_at) return;
   await saveReadingSettings(tx, user_id, { position_unit, position_unit_changed_at: changed_at });
+}
+
+/** Saves whether short sessions are hidden, chosen at `changed_at`, unless a later choice is already saved. */
+async function chooseHideShortSessions(tx: Transaction, user_id: string, hide_short_sessions: boolean, changed_at: number) {
+  const existing = await tx.run(zql.reading_goals.where("user_id", user_id).one());
+  if (existing?.hide_short_sessions_changed_at != null && existing.hide_short_sessions_changed_at >= changed_at) return;
+  await saveReadingSettings(tx, user_id, { hide_short_sessions, hide_short_sessions_changed_at: changed_at });
 }
 
 // --- access ---
@@ -646,6 +663,9 @@ export const mutatorDefs = {
       if (args.position_unit && args.position_unit_changed_at != null) {
         await choosePositionUnit(tx, user_id, args.position_unit, args.position_unit_changed_at);
       }
+      if (args.hide_short_sessions != null && args.hide_short_sessions_changed_at != null) {
+        await chooseHideShortSessions(tx, user_id, args.hide_short_sessions, args.hide_short_sessions_changed_at);
+      }
     }),
 
     deleteSession: defineMutator(deleteReadingSessionArgs, async ({ tx, ctx, args }) => {
@@ -686,6 +706,11 @@ export const mutatorDefs = {
     setPositionUnit: defineMutator(positionUnitArgs, async ({ tx, ctx, args }) => {
       const { user_id } = mustBeSignedIn(ctx);
       await choosePositionUnit(tx, user_id, args.position_unit, Date.now());
+    }),
+
+    setHideShortSessions: defineMutator(hideShortSessionsArgs, async ({ tx, ctx, args }) => {
+      const { user_id } = mustBeSignedIn(ctx);
+      await chooseHideShortSessions(tx, user_id, args.hide_short_sessions, Date.now());
     }),
   },
 

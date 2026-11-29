@@ -4,11 +4,13 @@ import {
   dayKey,
   DEFAULT_DAILY_GOAL_MINUTES,
   DEFAULT_DAY_STARTS_AT,
+  DEFAULT_HIDE_SHORT_SESSIONS,
   lastDays,
   readingDate,
   readingSessions,
   readingStreak,
   secondsByDay,
+  withoutShortSessions,
   type TBookDay,
   type TReadingDay,
   type TPositionUnit,
@@ -62,6 +64,19 @@ export function usePositionUnit() {
   return { unit, setUnit };
 }
 
+/** Whether sessions under two minutes are left out of reading time and lists: the latest choice, made here or on the Kindle. */
+export function useHideShortSessions() {
+  const zero = useZero();
+  const [row] = useQuery(queries.readingGoal());
+  const hide = row?.hide_short_sessions ?? DEFAULT_HIDE_SHORT_SESSIONS;
+  const setHide = (hide_short_sessions: boolean) =>
+    commit(zero.mutate(mutators.readingGoal.setHideShortSessions({ hide_short_sessions })), {
+      kind: "reading_goals",
+      message: "Failed to save the short sessions setting",
+    });
+  return { hide, setHide };
+}
+
 /** Everything the e-readers reported, for the reading screens, with days cut where the user's day starts. */
 export function useReading() {
   const [books, booksDetails] = useQuery(queries.books());
@@ -69,13 +84,19 @@ export function useReading() {
   const [highlights, highlightsDetails] = useQuery(queries.highlights());
   const [lookups, lookupsDetails] = useQuery(queries.lookups());
   const { goal, isPending: isPendingGoal } = useReadingGoal();
+  const { hide: hideShortSessions } = useHideShortSessions();
   const status = useZeroStatus(books.length > 0, booksDetails, pageReadsDetails, highlightsDetails, lookupsDetails);
   // Days and sessions are worked out here from every page visit the devices recorded.
-  const days = useMemo(() => bookDays(pageReads, goal.day_starts_at), [pageReads, goal.day_starts_at]);
-  const sessions = useMemo(() => readingSessions(pageReads), [pageReads]);
+  const countedReads = useMemo(
+    () => (hideShortSessions ? withoutShortSessions(pageReads) : pageReads),
+    [pageReads, hideShortSessions],
+  );
+  const days = useMemo(() => bookDays(countedReads, goal.day_starts_at), [countedReads, goal.day_starts_at]);
+  const sessions = useMemo(() => readingSessions(countedReads), [countedReads]);
   return {
     books,
-    pageReads,
+    /** The page visits reading time counts. */
+    reads: countedReads,
     days,
     sessions,
     highlights,
@@ -146,6 +167,7 @@ export function useBookReading(id: string) {
     () => reading.days.filter((d) => d.book_id === id).sort((a, b) => b.day.localeCompare(a.day)),
     [reading.days, id],
   );
+  const reads = useMemo(() => reading.reads.filter((r) => r.book_id === id), [reading.reads, id]);
   const sessions = useMemo(() => reading.sessions.filter((s) => s.book_id === id), [reading.sessions, id]);
   const highlights = useMemo(
     () => reading.highlights.filter((h) => h.book_id === id).sort((a, b) => b.highlighted_at - a.highlighted_at),
@@ -155,5 +177,5 @@ export function useBookReading(id: string) {
     () => reading.lookups.filter((l) => l.book_id === id).sort((a, b) => b.looked_up_at - a.looked_up_at),
     [reading.lookups, id],
   );
-  return { ...reading, book, days, sessions, highlights, words };
+  return { ...reading, book, reads, days, sessions, highlights, words };
 }

@@ -41,6 +41,28 @@ local function actions(ui)
     }
 end
 
+-- The book's actions in the sheet its cover opens on Home, in place of KOReader's end-of-book dialog.
+local function showEndOfBook(ui)
+    local LibrarySheets = require("lexeme/library_sheets")
+    local book = require("lexeme/books").forPath(ui.document.file)
+    book.status = ui.doc_settings:readSetting("summary").status
+    book.percent = 1
+    local sheet = LibrarySheets.BookSheet:extend{}
+    function sheet:items()
+        return {
+            {
+                text = book.status == "complete" and "Mark as unread" or "Mark as read",
+                callback = function() ui.status:markBook() end,
+            },
+            { text = "Go to beginning", callback = function() ui.gotopage:onGoToBeginning() end },
+            { text = "About this book", callback = function() require("lexeme/about").open(book.path) end },
+            { text = "Go to Home", callback = function() ui:onHome() end },
+        }
+    end
+    sheet:new{ book = book }:show()
+    return true
+end
+
 function Reader.install(ui)
     local footer = ui.view.footer
     footer:disableFooter()
@@ -198,6 +220,7 @@ function Reader.install(ui)
     end
     -- Footnotes in a sheet, links with a bar to go back, note numbers that can't be selected.
     Notes.install(ui)
+    ui.status.onEndOfBook = function() showEndOfBook(ui) end
 end
 
 -- The reading settings go in before the book loads too, after KOReader's own: crengine styles the

@@ -161,16 +161,44 @@ local function queuePositionUnit(since)
     return changed_at
 end
 
+-- Queues Hide short sessions when it was changed here since Lexeme last had it; returns when.
+local function queueHideShortSessions(since)
+    local changed_at = G_reader_settings:readSetting("lexeme_hide_short_sessions_changed_at")
+    if not changed_at then return end
+    if since ~= 0 and changed_at == G_reader_settings:readSetting("lexeme_hide_short_sessions_sent_at") then return end
+    Outbox.push("reading", {
+        hide_short_sessions = G_reader_settings:nilOrTrue("lexeme_hide_short_sessions"),
+        hide_short_sessions_changed_at = changed_at,
+    })
+    return changed_at
+end
+
+-- Takes Lexeme's Hide short sessions when it was chosen there after this Kindle's last choice.
+local function adoptHideShortSessions(settings)
+    local changed_at, hide = utcMilliseconds(settings.hide_short_sessions_changed_at), settings.hide_short_sessions
+    if not changed_at or type(hide) ~= "boolean" then return end
+    if changed_at <= (G_reader_settings:readSetting("lexeme_hide_short_sessions_changed_at") or 0) then return end
+    G_reader_settings:saveSetting("lexeme_hide_short_sessions", hide)
+    G_reader_settings:saveSetting("lexeme_hide_short_sessions_changed_at", changed_at)
+    G_reader_settings:saveSetting("lexeme_hide_short_sessions_sent_at", changed_at)
+end
+
 -- Takes Lexeme's progress units when they were chosen there after this Kindle's last choice.
-local function adoptPositionUnit()
-    local ok, settings = Api.get("/api/v1/reading/settings")
-    if not ok or type(settings) ~= "table" then return end
+local function adoptPositionUnit(settings)
     local unit, changed_at = settings.position_unit, utcMilliseconds(settings.position_unit_changed_at)
     if (unit ~= "location" and unit ~= "page") or not changed_at then return end
     if changed_at <= (G_reader_settings:readSetting("lexeme_position_unit_changed_at") or 0) then return end
     G_reader_settings:saveSetting("lexeme_position_unit", unit)
     G_reader_settings:saveSetting("lexeme_position_unit_changed_at", changed_at)
     G_reader_settings:saveSetting("lexeme_position_unit_sent_at", changed_at)
+end
+
+-- Takes the reading settings chosen in Lexeme since they were last chosen here.
+local function adoptReadingSettings()
+    local ok, settings = Api.get("/api/v1/reading/settings")
+    if not ok or type(settings) ~= "table" then return end
+    adoptPositionUnit(settings)
+    adoptHideShortSessions(settings)
 end
 
 local function syncAll()
@@ -185,12 +213,16 @@ local function syncAll()
     local snapshot = changedSince(everything, since)
     local now = Sent.addDeleted(everything, snapshot)
     local unit_sent_at = queuePositionUnit(since)
+    local short_sessions_sent_at = queueHideShortSessions(since)
     Sync.queueReading(snapshot)
     Reading.forget(snapshot.removed)
     local _, failure = Outbox.flush()
     if failure then return false, failure end
     if unit_sent_at then G_reader_settings:saveSetting("lexeme_position_unit_sent_at", unit_sent_at) end
-    adoptPositionUnit()
+    if short_sessions_sent_at then
+        G_reader_settings:saveSetting("lexeme_hide_short_sessions_sent_at", short_sessions_sent_at)
+    end
+    adoptReadingSettings()
     Sent.remember(now)
     -- With this Kindle's reading in, the streak Home shows is up to date.
     if Streak.refresh() then

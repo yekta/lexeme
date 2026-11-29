@@ -6,7 +6,7 @@ local Dialog = require("lexeme/dialog")
 
 local Timer = {}
 
-local PRESETS = { 10, 15, 25, 30, 45, 60 }
+local PRESETS = { 10, 15, 20, 25, 30, 45, 60 }
 local LAST_USED = "lexeme_reading_timer_minutes"
 local CUSTOM = "lexeme_reading_timer_custom"
 
@@ -61,7 +61,8 @@ function Timer.choices()
     local rest = {}
     for _, list in ipairs({ PRESETS, customs() }) do
         for _, m in ipairs(list) do
-            if m ~= last then table.insert(rest, m) end
+            -- A custom duration that's now a preset is listed once.
+            if m ~= last and not indexOf(rest, m) then table.insert(rest, m) end
         end
     end
     table.sort(rest)

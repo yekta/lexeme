@@ -108,24 +108,48 @@ end
 
 -- Themes ------------------------------------------------------------------------
 
-local THEME_LINES = { compact = { 7, 8 }, standard = { 6, 10 }, large = { 4, 14 } }
+local THEME_LINES = { compact = { 6, 9 }, standard = { 4, 13 }, large = { 3, 18 } }
+local ICON = 78
+local KINDLE_ICONS = "/app/KPPMainApp/res/KPPUIAaMenu/"
+local KINDLE_ICON_NAMES = { compact = "Compact", standard = "Standard", large = "Large", low_vision = "LowVision" }
+-- Amazon's files are 61 units square around a page 43 units wide, which it draws ICON wide.
+local KINDLE_ICON = 110
+
+-- Amazon's own drawing of a theme, from the Kindle's files, centred on the page icon.
+local function kindleThemeIcon(bb, x, cy, theme, selected)
+    local name = theme == nil and "Custom" or theme.saved and "User" or KINDLE_ICON_NAMES[theme.key]
+    if not name then return false end
+    local size = D.s(KINDLE_ICON)
+    local file = KINDLE_ICONS .. name .. (selected and "Selected" or "Normal") .. ".svg"
+    if not D.iconImage(file, size, size) then return false end
+    local left, top = x + math.floor((D.s(ICON) - size) / 2), cy - math.floor(size / 2)
+    D.icon(bb, file, left, top, size, size)
+    if theme == nil then
+        -- Custom's "A" is SVG text, which KOReader's renderer leaves out; drawn as the file places it.
+        local unit = size / 61
+        D.text(bb, left + math.floor(21.7115 * unit + 0.5), top + math.floor(40 * unit + 0.5),
+            D.faceAt("regular", math.floor(27 * unit + 0.5)), "A")
+    end
+    return true
+end
 
 -- The small page drawing next to a theme's name.
 local function themeIcon(bb, x, cy, theme, selected)
-    local w, h = D.s(64), D.s(80)
+    if kindleThemeIcon(bb, x, cy, theme, selected) then return end
+    local w, h = D.s(ICON), D.s(ICON)
     local top = cy - math.floor(h / 2)
-    D.border(bb, x, top, w, h, D.s(3), D.BLACK, D.s(8))
+    D.border(bb, x, top, w, h, D.s(4), D.BLACK, D.s(12))
     if theme == nil then
         D.textCenter(bb, x + w / 2, cy + D.s(16), D.face("regular", 40), "A")
     elseif theme.saved then
-        D.icon(bb, "user", x + D.s(12), cy - D.s(20), D.s(40), D.s(40))
+        D.icon(bb, "user", x + D.s(19), cy - D.s(20), D.s(40), D.s(40))
     elseif theme.key == "low_vision" then
-        D.icon(bb, "eye", x + D.s(12), cy - D.s(20), D.s(40), D.s(40))
+        D.icon(bb, "eye", x + D.s(19), cy - D.s(20), D.s(40), D.s(40))
     else
         local lines, gap = THEME_LINES[theme.key][1], THEME_LINES[theme.key][2]
-        local line_y = top + D.s(14)
+        local line_y = top + D.s(lines == 6 and 16 or 20)
         for _ = 1, lines do
-            D.rect(bb, x + D.s(12), line_y, w - D.s(24), D.s(lines > 5 and 2 or 3))
+            D.rect(bb, x + D.s(15), line_y, w - D.s(30), D.s(lines > 3 and 2 or 5))
             line_y = line_y + D.s(gap)
         end
     end
@@ -135,10 +159,10 @@ end
 local function themeLabel(bb, x, cy, label, selected)
     local face = D.face("bold", 32)
     if selected then
-        D.text(bb, x, cy - D.s(2), face, label)
-        D.text(bb, x, cy + D.s(36), D.face("italic", 28), "Current theme")
+        D.text(bb, x, cy - D.s(9), face, label)
+        D.text(bb, x, cy + D.s(29), D.face("italic", 28), "Current theme")
     else
-        D.text(bb, x, cy + D.s(12), face, label)
+        D.text(bb, x, cy + D.s(10), face, label)
     end
 end
 
@@ -152,10 +176,10 @@ function Aa:paintThemes(bb, x, top, w, bottom)
     for i, item in ipairs(items) do
         local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
         local ix = x + D.s(col == 0 and 82 or 652)
-        local cy = top + D.s(105 + row * 162)
+        local cy = top + D.s(114 + row * 149)
         local selected = item.custom or (current and current.key == item.theme.key)
         themeIcon(bb, ix, cy, item.theme, selected)
-        themeLabel(bb, ix + D.s(98), cy, item.custom and "Custom" or item.theme.label, selected)
+        themeLabel(bb, ix + D.s(99), cy, item.custom and "Custom" or item.theme.label, selected)
         if item.theme then
             self:hit(ix - D.s(20), cy - D.s(70), D.s(540), D.s(140), function()
                 Layout.applyTheme(self.ui, item.theme)

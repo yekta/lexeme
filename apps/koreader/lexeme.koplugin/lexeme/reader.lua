@@ -207,6 +207,7 @@ function Reader.beforeLoad(ui)
     -- crengine reads its cache once the read started as the cover was tapped is done.
     require("lexeme/engine").awaitReadAhead()
     if not ui.rolling then return end
+    Layout.applyPublisherStyles(ui)
     -- A book laid out before loads its styles with it from crengine's cache: nothing to gain, and
     -- reading the stylesheets out of the EPUB would only slow its opening down.
     local cache = ui.doc_settings:readSetting("cache_file_path")
@@ -250,6 +251,8 @@ function Reader.onReaderReady(ui)
         end
     end
     if not ui.rolling then return end
+    -- KOReader asks in its own dialog before reloading a book whose styles changed; a Kindle just does.
+    ui.rolling.showSuggestReloadConfirmBox = function() ui:reloadDocument(nil, true) end
     -- Each book also remembers this setting; turn it off for books opened before.
     ui.rolling.partial_rerendering = false
     UIManager:nextTick(function()

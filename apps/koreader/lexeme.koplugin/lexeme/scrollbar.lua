@@ -42,6 +42,23 @@ function Scrollbar.paint(view, bb, right, top, bottom, opts)
     end, D.around(right - D.s(58), bottom - D.s(57), D.s(101), D.s(101)))
 end
 
+-- Splits items 1..count into screens that fit `space`, so each screen always shows the same items.
+function Scrollbar.screens(count, height, space)
+    local screens, used = { { first = 1, last = 0 } }, 0
+    for i = 1, count do
+        local h = height(i)
+        local screen = screens[#screens]
+        if used + h > space and screen.last >= screen.first then
+            screen = { first = i, last = i - 1 }
+            table.insert(screens, screen)
+            used = 0
+        end
+        screen.last = i
+        used = used + h
+    end
+    return screens
+end
+
 function Scrollbar.on(view, pos)
     local bar = view.scrollbar
     return bar ~= nil and pos.x >= bar.x and pos.y >= bar.top and pos.y < bar.bottom

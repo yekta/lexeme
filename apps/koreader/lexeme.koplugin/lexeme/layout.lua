@@ -151,6 +151,7 @@ function Layout.css(ui)
         paragraph_em = Layout.get("lexeme_paragraph_spacing") * Layout.PARAGRAPH_SPACING_EM,
         letter_em = Layout.get("lexeme_character_spacing") * Layout.CHARACTER_SPACING_EM,
         document = ui.document,
+        publisher_font = Layout.publisherFont(),
     }
 end
 
@@ -173,6 +174,43 @@ end
 function Layout.setSize(ui, level)
     set("lexeme_size", level)
     applySize(ui)
+    applyCss(ui)
+end
+
+-- Settings > Reading options. Off, the reader's font replaces the book's, as on a Kindle.
+function Layout.publisherFont()
+    return G_reader_settings:readSetting("copt_embedded_fonts") == 1
+end
+
+function Layout.publisherStyles()
+    return G_reader_settings:readSetting("copt_embedded_css") ~= 0
+end
+
+local function applyPublisherFont(ui)
+    local value = Layout.publisherFont() and 1 or 0
+    ui.document.configurable.embedded_fonts = value
+    ui.document:setEmbeddedFonts(value)
+end
+
+-- Before the book loads: changing a book's styles once it's loaded has KOReader offer to reload it.
+function Layout.applyPublisherStyles(ui)
+    local value = Layout.publisherStyles() and 1 or 0
+    if ui.document.configurable.embedded_css == value then return end
+    ui.document.configurable.embedded_css = value
+    ui.document:setEmbeddedStyleSheet(value)
+end
+
+function Layout.setPublisherFont(ui, on)
+    G_reader_settings:saveSetting("copt_embedded_fonts", on and 1 or 0)
+    if not (ui and ui.typeset) then return end
+    applyPublisherFont(ui)
+    applyCss(ui)
+end
+
+function Layout.setPublisherStyles(ui, on)
+    G_reader_settings:saveSetting("copt_embedded_css", on and 1 or 0)
+    if not (ui and ui.typeset) then return end
+    Layout.applyPublisherStyles(ui)
     applyCss(ui)
 end
 
@@ -335,9 +373,7 @@ function Layout.applyBeforeRender(ui)
     local font = Layout.get("lexeme_font")
     ui.font.font_face = font
     document:setFontFace(font)
-    document.configurable.embedded_fonts = 0
-    document:setEmbeddedFonts(0)
-    G_reader_settings:saveSetting("copt_embedded_fonts", 0)
+    applyPublisherFont(ui)
     applySize(ui)
     applyBold(ui)
     document.configurable.line_spacing = 100

@@ -31,7 +31,7 @@ end
 
 function BooksScreen:init()
     StatsPage.init(self)
-    self.first = 1
+    self.screen = 1
 end
 
 function BooksScreen:rows(books)
@@ -59,7 +59,7 @@ function BooksScreen:render(bb, x, y, w, h)
     if self.mode == "finished" then
         self:paintChips(bb, x, y, RANGES, self.range, function(i)
             self.range = i
-            self.first = 1
+            self.screen = 1
         end)
         top = y + D.s(430)
     end
@@ -85,15 +85,16 @@ function BooksScreen:paintRows(bb, x, top, w, bottom, rows)
         D.text(bb, x + D.s(36), top + D.s(80), D.face("regular", 32), message)
         return
     end
-    local per_screen = math.max(1, math.floor((bottom - top) / D.s(ROW_H)))
-    local paged = #rows > per_screen
-    self.first = math.max(1, math.min(self.first, #rows))
+    local screens = Scrollbar.screens(#rows, function() return D.s(ROW_H) end, bottom - top)
+    self.screen_count = #screens
+    self.screen = math.min(self.screen, #screens)
+    local shown = screens[self.screen]
+    local paged = #screens > 1
     local left, right = x + D.s(36), x + w - D.s(paged and 120 or 36)
     local peak = rows[1].seconds
     local title_face, author_face, value_face = D.face("bold", 32), D.face("regular", 28), D.face("regular", 30)
-    local last = math.min(#rows, self.first + per_screen - 1)
-    for i = self.first, last do
-        local book, row_top = rows[i], top + (i - self.first) * D.s(ROW_H)
+    for i = shown.first, shown.last do
+        local book, row_top = rows[i], top + (i - shown.first) * D.s(ROW_H)
         local value
         if self.mode == "time" then
             value = Streak.readingTime(book.seconds)
@@ -112,17 +113,16 @@ function BooksScreen:paintRows(bb, x, top, w, bottom, rows)
         end
         D.rect(bb, left, row_top + D.s(ROW_H) - D.s(2), right - left, D.s(2), D.gray(200))
     end
-    self.last, self.count = last, #rows
     if paged then
-        Scrollbar.paint(self, bb, x + w, top - D.s(20), bottom, { at = self.first, last = last, count = #rows,
-            go = function(first) self:showFrom(first) end })
+        Scrollbar.paint(self, bb, x + w, top - D.s(20), bottom, { at = self.screen, last = self.screen,
+            count = #screens, go = function(screen) self:showScreen(screen) end })
     end
 end
 
-function BooksScreen:showFrom(first)
-    first = math.max(1, math.min(self.count or 1, first))
-    if first == self.first then return end
-    self.first = first
+function BooksScreen:showScreen(screen)
+    screen = math.max(1, math.min(self.screen_count or 1, screen))
+    if screen == self.screen then return end
+    self.screen = screen
     self:refresh()
 end
 
@@ -130,10 +130,10 @@ function BooksScreen:onSwipe(direction, ges)
     if Scrollbar.onSwipe(self, ges) then return true end
     if direction == "east" then
         self:close("flashui")
-    elseif self.last and direction == "north" and self.last < self.count then
-        self:showFrom(self.last + 1)
-    elseif self.last and direction == "south" then
-        self:showFrom(self.first - math.max(1, self.last - self.first + 1))
+    elseif direction == "north" then
+        self:showScreen(self.screen + 1)
+    elseif direction == "south" then
+        self:showScreen(self.screen - 1)
     end
     return true
 end

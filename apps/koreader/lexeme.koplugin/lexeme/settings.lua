@@ -23,19 +23,19 @@ local Settings = View:extend{}
 function Settings:init()
     View.init(self)
     self.stack = { self:rootPage() }
-    self.first_row = 1
+    self.screen = 1
 end
 
 function Settings:push(page)
     table.insert(self.stack, page)
-    self.first_row = 1
+    self.screen = 1
     self:refresh("flashui")
 end
 
 function Settings:pop()
     if #self.stack == 1 then return self:close("flashui") end
     table.remove(self.stack)
-    self.first_row = 1
+    self.screen = 1
     self:refresh("flashui")
 end
 
@@ -174,22 +174,20 @@ function Settings:readingPage()
                 {
                     title = "Publisher font",
                     subtitle = "Use the fonts that come with a book.",
-                    toggle = (G_reader_settings:readSetting("copt_embedded_fonts") or 1) == 1,
+                    toggle = require("lexeme/layout").publisherFont(),
                     tap = function()
-                        local on = (G_reader_settings:readSetting("copt_embedded_fonts") or 1) ~= 1
-                        G_reader_settings:saveSetting("copt_embedded_fonts", on and 1 or 0)
-                        if ui and ui.typeset then ui.typeset:onToggleEmbeddedFonts(on) end
+                        local Layout = require("lexeme/layout")
+                        Layout.setPublisherFont(ui, not Layout.publisherFont())
                         self:refresh()
                     end,
                 },
                 {
                     title = "Publisher styles",
                     subtitle = "Keep a book's own layout, like its headings, spacing and indents.",
-                    toggle = (G_reader_settings:readSetting("copt_embedded_css") or 1) == 1,
+                    toggle = require("lexeme/layout").publisherStyles(),
                     tap = function()
-                        local on = (G_reader_settings:readSetting("copt_embedded_css") or 1) ~= 1
-                        G_reader_settings:saveSetting("copt_embedded_css", on and 1 or 0)
-                        if ui and ui.typeset then ui.typeset:onToggleEmbeddedStyleSheet(on) end
+                        local Layout = require("lexeme/layout")
+                        Layout.setPublisherStyles(ui, not Layout.publisherStyles())
                         self:refresh()
                     end,
                 },
@@ -1029,18 +1027,19 @@ function Settings:render(bb, x, y, w, h)
     end
     local bottom = y + h - (page.note and D.s(150) or D.s(30))
     local rows = page.rows()
-    local last = self.first_row - 1
-    for i = self.first_row, #rows do
+    local screens = Scrollbar.screens(#rows, function(i) return self:rowHeight(rows[i], w, page.icons) end,
+        bottom - top)
+    self.screen_count = #screens
+    self.screen = math.min(self.screen, #screens)
+    local shown = screens[self.screen]
+    for i = shown.first, shown.last do
         local row_h = self:rowHeight(rows[i], w, page.icons)
-        if top + row_h > bottom then break end
         self:paintRow(bb, x, top, w, row_h, rows[i], page.icons)
         top = top + row_h
-        last = i
     end
-    self.last_row, self.row_count = last, #rows
-    if self.first_row > 1 or last < #rows then
-        Scrollbar.paint(self, bb, x + w, y + D.s(216), bottom, { at = self.first_row, last = last, count = #rows,
-            go = function(first) self:showFrom(first) end })
+    if #screens > 1 then
+        Scrollbar.paint(self, bb, x + w, y + D.s(216), bottom, { at = self.screen, last = self.screen,
+            count = #screens, go = function(screen) self:showScreen(screen) end })
     end
     if page.note then
         local note_top = y + h - D.s(120)
@@ -1129,22 +1128,21 @@ function Settings:paintRow(bb, x, top, w, row_h, row, icons)
     end
 end
 
-function Settings:showFrom(first)
-    first = math.max(1, math.min(self.row_count or 1, first))
-    if first == self.first_row then return end
-    self.first_row = first
+function Settings:showScreen(screen)
+    screen = math.max(1, math.min(self.screen_count or 1, screen))
+    if screen == self.screen then return end
+    self.screen = screen
     self:refresh()
 end
 
 function Settings:onSwipe(direction, ges)
     if Scrollbar.onSwipe(self, ges) then return true end
-    local shown = self.last_row - self.first_row + 1
     if direction == "east" then
         self:pop()
-    elseif direction == "north" and self.last_row < self.row_count then
-        self:showFrom(self.last_row + 1)
-    elseif direction == "south" and self.first_row > 1 then
-        self:showFrom(self.first_row - shown)
+    elseif direction == "north" then
+        self:showScreen(self.screen + 1)
+    elseif direction == "south" then
+        self:showScreen(self.screen - 1)
     end
     return true
 end

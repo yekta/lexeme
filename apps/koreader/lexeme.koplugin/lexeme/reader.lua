@@ -166,7 +166,7 @@ function Reader.install(ui)
         Selection.show(ui, opts)
     end
     ui.dictionary.showDict = function(dict, word, results, boxes, _, close_cb)
-        showResults(dict, word, results or {}, boxes, close_cb)
+        showResults(dict, word, require("lexeme/definition").closestFirst(word, results or {}), boxes, close_cb)
     end
     ui.dictionary.showNoResultsDialog = function(dict, word, _, _, boxes, _, close_cb)
         showResults(dict, word, {}, boxes, close_cb)

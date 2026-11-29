@@ -218,7 +218,7 @@ function GoTo:onSwipe(direction)
 end
 
 function GoTo:askPage()
-    self:close()
+    self:close("ui")
     local ui = self.ui
     local Locations = require("lexeme/locations")
     local current, locations = Locations.current(ui)

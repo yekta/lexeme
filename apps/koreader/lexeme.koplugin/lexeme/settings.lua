@@ -12,6 +12,8 @@ local util = require("util")
 local Bluetooth = require("lexeme/bluetooth")
 local C = require("lexeme/controls")
 local D = require("lexeme/draw")
+local Refresh = require("lexeme/refresh")
+local Scrollbar = require("lexeme/scrollbar")
 local Status = require("lexeme/status")
 local View = require("lexeme/view")
 local Words = require("lexeme/words")
@@ -76,10 +78,6 @@ end
 -- The open book, when Settings was opened from the reader; its settings change along with the defaults.
 local function openReader()
     return require("apps/reader/readerui").instance
-end
-
-local function refreshRateIsEveryPage()
-    return UIManager:getRefreshRate() == 1
 end
 
 local HOLD_CHOICES_MS = { 200, 250, 300, 350, 400, 450, 500 }
@@ -211,12 +209,21 @@ function Settings:readingPage()
                     page = function() return self:holdPage() end,
                 },
                 {
-                    title = "Page refresh",
-                    subtitle = "Refresh the screen fully on every page turn to clear ghosting.",
-                    toggle = refreshRateIsEveryPage(),
+                    title = Refresh.EVERY_PAGE_TURN,
+                    subtitle = Refresh.EVERY_PAGE_TURN_NOTE,
+                    toggle = Refresh.everyPageTurn(),
                     tap = function()
-                        local every = not refreshRateIsEveryPage()
-                        UIManager:setRefreshRate(every and 1 or 6, every and 1 or 6)
+                        Refresh.toggleEveryPageTurn()
+                        self:refresh()
+                    end,
+                },
+                {
+                    title = "Full refresh after panels close",
+                    subtitle = "Flash the screen when the dictionary, the toolbar or another panel over the "
+                        .. "page closes, so no part of the page looks different.",
+                    toggle = Refresh.afterPanels(),
+                    tap = function()
+                        Refresh.toggleAfterPanels()
                         self:refresh()
                     end,
                 },
@@ -1001,6 +1008,7 @@ end
 -- Painting -----------------------------------------------------------------------
 
 function Settings:render(bb, x, y, w, h)
+    self.scrollbar = nil
     Status.paint(self, bb, x, y, w)
     local page = self:current()
     local is_root = #self.stack == 1
@@ -1034,7 +1042,8 @@ function Settings:render(bb, x, y, w, h)
     end
     self.last_row, self.row_count = last, #rows
     if self.first_row > 1 or last < #rows then
-        self:paintScroll(bb, x + w, y + D.s(216), bottom, last, #rows)
+        Scrollbar.paint(self, bb, x + w, y + D.s(216), bottom, { at = self.first_row, last = last, count = #rows,
+            go = function(first) self:showFrom(first) end })
     end
     if page.note then
         local note_top = y + h - D.s(120)
@@ -1123,35 +1132,27 @@ function Settings:paintRow(bb, x, top, w, row_h, row, icons)
     end
 end
 
-function Settings:paintScroll(bb, right, top, bottom, last, total)
-    local up, down = self.first_row > 1, last < total
-    D.icon(bb, up and "triangle-up" or "triangle-up-gray", right - D.s(62), top + D.s(30), D.s(28), D.s(18))
-    D.icon(bb, down and "triangle-down" or "triangle-down-gray", right - D.s(62), bottom - D.s(30), D.s(28), D.s(18))
-    self:pressable(right - D.s(100), top, D.s(100), D.s(100), function() self:scroll(-1, last) end,
-        D.around(right - D.s(48), top + D.s(39), D.s(101), D.s(101)))
-    self:pressable(right - D.s(100), bottom - D.s(100), D.s(100), D.s(100), function() self:scroll(1, last) end,
-        D.around(right - D.s(48), bottom - D.s(21), D.s(101), D.s(101)))
-end
-
-function Settings:scroll(direction, last)
-    if direction > 0 then
-        self.first_row = last + 1
-    else
-        self.first_row = math.max(1, self.first_row - (last - self.first_row + 1))
-    end
+function Settings:showFrom(first)
+    first = math.max(1, math.min(self.row_count or 1, first))
+    if first == self.first_row then return end
+    self.first_row = first
     self:refresh()
 end
 
-function Settings:onSwipe(direction)
+function Settings:onSwipe(direction, ges)
+    if Scrollbar.onSwipe(self, ges) then return true end
+    local shown = self.last_row - self.first_row + 1
     if direction == "east" then
         self:pop()
     elseif direction == "north" and self.last_row < self.row_count then
-        self:scroll(1, self.last_row)
+        self:showFrom(self.last_row + 1)
     elseif direction == "south" and self.first_row > 1 then
-        self:scroll(-1, self.last_row)
+        self:showFrom(self.first_row - shown)
     end
     return true
 end
+
+Scrollbar.extend(Settings)
 
 function Settings.show(opts)
     UIManager:show(Settings:new(opts or {}), "flashui")

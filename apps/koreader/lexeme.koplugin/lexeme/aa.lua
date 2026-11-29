@@ -8,6 +8,7 @@ local Button = require("lexeme/button")
 local D = require("lexeme/draw")
 local Footer = require("lexeme/footer")
 local Layout = require("lexeme/layout")
+local Refresh = require("lexeme/refresh")
 local View = require("lexeme/view")
 
 local Aa = View:extend{
@@ -461,15 +462,10 @@ function Aa:paintMore(bb, x, top, w)
             tap = function() G_reader_settings:flipNilOrFalse("lexeme_show_clock") end,
         },
         {
-            title = "Full page refresh",
-            subtitle = "Refresh the whole screen on every page turn to clear ghosting.",
-            toggle = G_reader_settings:readSetting("full_refresh_count") == 1,
-            tap = function()
-                local every_page = G_reader_settings:readSetting("full_refresh_count") == 1
-                local count = every_page and 6 or 1
-                G_reader_settings:saveSetting("full_refresh_count", count)
-                UIManager:setRefreshRate(count, count * 2)
-            end,
+            title = Refresh.EVERY_PAGE_TURN,
+            subtitle = Refresh.EVERY_PAGE_TURN_NOTE,
+            toggle = Refresh.everyPageTurn(),
+            tap = Refresh.toggleEveryPageTurn,
         },
     }
     local row_top = top

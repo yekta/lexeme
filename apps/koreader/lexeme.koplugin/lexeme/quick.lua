@@ -108,7 +108,7 @@ function Quick:render(bb, x, y, w, h)
     end)
     local gx, gy = spot()
     self:button(bb, gx, gy, "settings", "All settings", false, function()
-        self:close()
+        self:close("ui")
         if self.open_settings then UIManager:nextTick(self.open_settings) end
     end)
 
@@ -167,7 +167,7 @@ function Quick:chooseTimer(right, top)
     end
     table.insert(items, "-")
     table.insert(items, { text = "Custom…", callback = function()
-        self:close()
+        self:close("ui")
         NumberEntry:new{
             title = "Reading timer",
             intro = "Enter the minutes to read (from 1 to 600).",

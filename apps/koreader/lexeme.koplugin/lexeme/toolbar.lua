@@ -66,7 +66,7 @@ function Toolbar:init()
 end
 
 function Toolbar:run(action)
-    self:close()
+    self:close("ui")
     UIManager:nextTick(function() self.actions[action]() end)
 end
 

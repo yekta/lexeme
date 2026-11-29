@@ -1,5 +1,5 @@
 #!/bin/sh
-# Imports Amazon's reading history over SSH, as Settings > Reading options > Import Amazon reading
+# Imports Amazon's reading history over SSH, as Settings > Integrations > Amazon > Import reading
 # history does: copies Kindle.zip from Amazon's "Request your data" to the Kindle's top folder and
 # imports it with KOReader stopped, as dev-mode.sh stops it.
 #   scripts/import-amazon-history.sh Kindle.zip

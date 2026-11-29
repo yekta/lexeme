@@ -231,12 +231,6 @@ function Settings:readingPage()
                         self:refresh()
                     end,
                 },
-                {
-                    title = "Import Amazon reading history",
-                    subtitle = "Count your reading in Amazon's reader and apps. Copy Kindle.zip from Amazon's "
-                        .. "\"Request your data\" to this Kindle first.",
-                    tap = function() self:importAmazonHistory() end,
-                },
             }
         end,
     }
@@ -279,6 +273,28 @@ function Settings:integrationsPage()
                     subtitle = "Add words you read to your Lexeme decks and see your reading there.",
                     value = accountLabel(),
                     page = function() return self:lexemePage() end,
+                },
+                {
+                    icon = "history",
+                    title = "Amazon",
+                    subtitle = "Bring in the reading you did in Amazon's reader and apps.",
+                    page = function() return self:amazonPage() end,
+                },
+            }
+        end,
+    }
+end
+
+function Settings:amazonPage()
+    return {
+        title = "Amazon",
+        rows = function()
+            return {
+                {
+                    title = "Import reading history",
+                    subtitle = "Count your reading in Amazon's reader and apps. Copy Kindle.zip from Amazon's "
+                        .. "\"Request your data\" to this Kindle first.",
+                    tap = function() self:importAmazonHistory() end,
                 },
             }
         end,

@@ -225,7 +225,7 @@ KOReader's lookup history, as before.
 
 ### Amazon reading history
 
-Settings > Reading options > Import Amazon reading history reads `Kindle.zip`
+Settings > Integrations > Amazon > Import reading history reads `Kindle.zip`
 from Amazon's "Request your data" export, copied to the Kindle's top folder
 (`lexeme/amazon_history.lua`). Its sessions, from every device on the account,
 go into KOReader's `statistics.sqlite3` as page visits: Amazon keeps no pages,

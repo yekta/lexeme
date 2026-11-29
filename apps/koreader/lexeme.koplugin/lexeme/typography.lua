@@ -244,10 +244,10 @@ listing, plaintext, xmp, samp, tt, kbd, pre, code { font-family: monospace !impo
 --[[
 `opts`: size_px (the body font size), scale (font-size multiple on body, for
 sizes past crengine's limit), line_height (pitch as a multiple of the font
-size), paragraph_em and letter_em (extra space), document.
+size), paragraph_em and letter_em (extra space), document, publisher_font (keeps the book's fonts).
 ]]
 function Typography.css(opts)
-    local out = { FONT_FAMILY_CSS }
+    local out = opts.publisher_font and {} or { FONT_FAMILY_CSS }
     if opts.scale and opts.scale ~= 1 then
         table.insert(out, string.format("body { font-size: %sem !important; }", number(opts.scale)))
     end

@@ -31,7 +31,7 @@ end
 function Notebook:init()
     View.init(self)
     self.filter = "all"
-    self.first = 1
+    self.screen = 1
 end
 
 function Notebook:items()
@@ -104,19 +104,24 @@ function Notebook:render(bb, x, y, w, h)
         return
     end
 
-    self.first = math.max(1, math.min(self.first, #items))
     -- Entries leave the right edge to the scrollbar.
     local cw = w - D.s(100)
-    local previous_chapter = self.first > 1 and items[self.first - 1].item.chapter or nil
-    local last = self.first - 1
-    for i = self.first, #items do
+    local function startsChapter(i)
+        local previous = i > 1 and items[i - 1].item.chapter or nil
+        return items[i].item.chapter ~= previous
+    end
+    local screens = Scrollbar.screens(#items, function(i)
+        return (self:layoutEntry(items[i], cw, startsChapter(i)))
+    end, bottom - top)
+    self.screen_count = #screens
+    self.screen = math.min(self.screen, #screens)
+    local shown = screens[self.screen]
+    for i = shown.first, shown.last do
         local entry = items[i]
         local item = entry.item
-        local with_chapter = item.chapter ~= previous_chapter
-        local entry_h, lines, note_lines = self:layoutEntry(entry, cw, with_chapter)
-        if top + entry_h > bottom then break end
+        local entry_h, lines, note_lines = self:layoutEntry(entry, cw, startsChapter(i))
         local line_y = top
-        if with_chapter then
+        if startsChapter(i) then
             D.text(bb, x + D.s(108), line_y + D.s(55), D.face("bold", 32), item.chapter or "", D.BLACK, cw - D.s(200))
             line_y = line_y + D.s(70)
         end
@@ -143,17 +148,14 @@ function Notebook:render(bb, x, y, w, h)
         end
         self:hit(x, top, cw - D.s(140), entry_h, function() self:goTo(item) end)
         top = top + entry_h
-        previous_chapter = item.chapter
-        last = i
     end
 
-    if last == #items and top + D.s(120) < bottom then
+    if shown.last == #items and top + D.s(120) < bottom then
         D.rect(bb, x + D.s(108), top, cw - D.s(130), D.s(4))
         D.text(bb, x + D.s(108), top + D.s(65), D.face("bold", 32), "End of annotations")
     end
-    self.last, self.count = last, #items
-    Scrollbar.paint(self, bb, x + w, y + D.s(340), y + h - D.s(30), { at = self.first, last = last, count = #items,
-        go = function(first) self:showFrom(first) end })
+    Scrollbar.paint(self, bb, x + w, y + D.s(340), y + h - D.s(30), { at = self.screen, last = self.screen,
+        count = #screens, go = function(screen) self:showScreen(screen) end })
 end
 
 function Notebook:goTo(item)
@@ -167,7 +169,7 @@ function Notebook:openFilter()
     for _, f in ipairs(FILTERS) do
         table.insert(items, { text = f.label, callback = function()
             self.filter = f.key
-            self.first = 1
+            self.screen = 1
             self:refresh()
         end })
     end
@@ -194,20 +196,19 @@ function Notebook:openItemMenu(entry, right, top)
     Menu:new{ items = items, right = right, top = top }:show()
 end
 
-function Notebook:showFrom(first)
-    first = math.max(1, math.min(self.count or 1, first))
-    if first == self.first then return end
-    self.first = first
+function Notebook:showScreen(screen)
+    screen = math.max(1, math.min(self.screen_count or 1, screen))
+    if screen == self.screen then return end
+    self.screen = screen
     self:refresh()
 end
 
 function Notebook:onSwipe(direction, ges)
     if Scrollbar.onSwipe(self, ges) then return true end
-    if not self.last then return true end
-    if direction == "north" and self.last < self.count then
-        self:showFrom(self.last + 1)
+    if direction == "north" then
+        self:showScreen(self.screen + 1)
     elseif direction == "south" then
-        self:showFrom(self.first - math.max(1, self.last - self.first + 1))
+        self:showScreen(self.screen - 1)
     end
     return true
 end

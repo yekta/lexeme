@@ -44,6 +44,25 @@ local plugins_disabled = G_reader_settings:readSetting("plugins_disabled") or {}
 plugins_disabled.externalkeyboard = true
 G_reader_settings:saveSetting("plugins_disabled", plugins_disabled)
 require("lexeme/engine").install()
+-- KOReader writes its settings to disk only when a book closes, the Kindle sleeps or it exits, so a
+-- crash or a kill lost every change since. Each change is written on the next tick instead.
+local function saveSettingsAtOnce(settings)
+    local function flush() settings:flush() end
+    local function changed()
+        UIManager:unschedule(flush)
+        UIManager:nextTick(flush)
+    end
+    local save, delete = settings.saveSetting, settings.delSetting
+    function settings:saveSetting(key, value)
+        if type(value) == "table" or self.data[key] ~= value then changed() end
+        return save(self, key, value)
+    end
+    function settings:delSetting(key)
+        if self.data[key] ~= nil then changed() end
+        return delete(self, key)
+    end
+end
+saveSettingsAtOnce(G_reader_settings)
 -- Home always covers KOReader's file browser (Lexeme:init paints Home in its place), so the
 -- browser needn't list the home folder each time it's built, as every book closes: for a
 -- Kindle's 500 entries through its FUSE layer that took 0.15 s. Other file choosers still list.

@@ -320,24 +320,62 @@ local function paintMarks(bb, ui, x0, x1, cy, count, total)
     end
 end
 
+-- Where the slider dragged to `fraction` would go: the page, and with the slider over locations, the
+-- location.
+local function skimTarget(ui, fraction, count, total)
+    if total then
+        local location = math.max(1, math.floor(fraction * total + 0.5))
+        return Locations.pageOf(ui, location) or 1, location
+    end
+    return math.floor(1 + fraction * (count - 1) + 0.5)
+end
+
+-- The panel's two lines while the slider is dragged, for where it would go: the chapter, and the
+-- place as the panel names it with the percent. Pages numbered from a page map are left out.
+local function skimLines(ui, fraction, count, total)
+    local page, location = skimTarget(ui, fraction, count, total)
+    -- The location named is the page's first, as the panel names it once the book is there.
+    if ui.rolling then location = Locations.at(ui, ui.document:getPageXPointer(page)) or location end
+    local percent = total and location and location / total or page / math.max(1, count)
+    local position
+    if Footer.mode() == "location" and ui.rolling then
+        local _, all = Locations.current(ui)
+        if location and all then
+            position = string.format("Loc %s of %s", Locations.format(location), Locations.format(all))
+        end
+    elseif not (Locations.replacesPages(ui) or (ui.pagemap and ui.pagemap.has_pagemap)) then
+        position = string.format("Page %s of %s", Locations.format(page), Locations.format(count))
+    end
+    local info = string.format("%d%%", math.floor(math.min(1, percent) * 100 + 0.5))
+    if position then info = position .. " | " .. info end
+    return ui.toc:getTocTitleByPage(page) or "", info
+end
+
 function Toolbar:paintBottom(bb, x, y, w, h)
     local ui = self.ui
     D.rect(bb, x, y, w, h - y, D.WHITE)
     D.rect(bb, x, y, w, D.px(4))
 
     local function at(v) return D.bottom(h, v) end
-    D.textCenter(bb, x + w / 2, at(1479), D.nface("regular", 36), Progress.chapter(ui), D.BLACK, w - D.px(260))
     local page, count = Progress.page(ui), Progress.pageCount(ui)
-    local position = string.format("Page %s of %s", Toolbar.number(Progress.pageLabel(ui)),
-        Toolbar.number(Progress.pageCountLabel(ui)))
-    if Footer.mode() == "location" then
-        local location, total = Locations.current(ui)
-        if location then
-            position = string.format("Loc %s of %s", Locations.format(location), Locations.format(total))
+    local total = sliderLocations(ui)
+    local chapter, info
+    if self.skim then
+        chapter, info = skimLines(ui, self.skim, count, total)
+    else
+        chapter = Progress.chapter(ui)
+        local position = string.format("Page %s of %s", Toolbar.number(Progress.pageLabel(ui)),
+            Toolbar.number(Progress.pageCountLabel(ui)))
+        if Footer.mode() == "location" then
+            local location, all = Locations.current(ui)
+            if location then
+                position = string.format("Loc %s of %s", Locations.format(location), Locations.format(all))
+            end
         end
+        info = string.format("%s | Time left in chapter: %s | %d%%", position, Progress.chapterTimeLeft(ui),
+            Progress.percent(ui))
     end
-    local info = string.format("%s | Time left in chapter: %s | %d%%", position, Progress.chapterTimeLeft(ui),
-        Progress.percent(ui))
+    D.textCenter(bb, x + w / 2, at(1479), D.nface("regular", 36), chapter, D.BLACK, w - D.px(260))
     D.textCenter(bb, x + w / 2, at(1526), D.nface("regular", 32), info, D.BLACK, w - D.px(260))
 
     local prev_chapter = ui.toc:getPreviousChapter(page)
@@ -359,26 +397,44 @@ function Toolbar:paintBottom(bb, x, y, w, h)
         D.around(x + D.px(65), at(1595), D.px(101), D.px(101)))
 
     -- The slider: a thick line up to the page, a thin one after, the places to go back to, the knob.
+    -- Tapped, the book goes there; dragged, the knob and the lines above follow the finger, and the
+    -- book goes where it lifts.
     local x0, x1, cy = x + D.px(186), x + w - D.px(188), at(1596)
-    local total = sliderLocations(ui)
-    local fraction = total and Progress.fraction(ui) or count > 1 and (page - 1) / (count - 1) or 0
+    local fraction = self.skim
+        or total and Progress.fraction(ui) or count > 1 and (page - 1) / (count - 1) or 0
     local kx = math.floor(x0 + (x1 - x0) * fraction + 0.5)
     D.rect(bb, x0, at(1589), kx - x0, D.px(14))
     D.rect(bb, kx, at(1594), x1 - kx + 1, D.px(4))
     paintMarks(bb, ui, x0, x1, cy, count, total)
     local knob = D.px(61)
     D.icon(bb, "knob", kx - math.floor(knob / 2), cy - math.floor(knob / 2), knob, knob)
-    self:hit(x0 - D.px(10), cy - D.px(45), x1 - x0 + D.px(20), D.px(90), function()
-        local pos = self.last_tap
-        if not pos then return end
-        local f = math.max(0, math.min(1, (pos.x - x0) / (x1 - x0)))
-        if total then
-            local location = math.max(1, math.floor(f * total + 0.5))
+    local function fractionAt(pos)
+        return math.max(0, math.min(1, (pos.x - x0) / (x1 - x0)))
+    end
+    local function go(f)
+        local target_page, location = skimTarget(ui, f, count, total)
+        if location then
             Back.jump(ui, function() Locations.goTo(ui, location) end)
             self:refresh()
         else
-            self:jump(math.floor(1 + f * (count - 1) + 0.5))
+            self:jump(target_page)
         end
+    end
+    local tx, ty, tw, th = x0 - D.px(10), cy - D.px(45), x1 - x0 + D.px(20), D.px(90)
+    self:hit(tx, ty, tw, th, function()
+        if self.last_tap then go(fractionAt(self.last_tap)) end
+    end)
+    local panel = Geom:new{ x = x, y = y, w = w, h = h - y }
+    self:draggable(tx, ty, tw, th, function(pos, done)
+        if done then
+            self.skim = nil
+            go(fractionAt(pos))
+            return
+        end
+        local f = fractionAt(pos)
+        if f == self.skim then return end
+        self.skim = f
+        UIManager:setDirty(self, "fast", panel)
     end)
 end
 

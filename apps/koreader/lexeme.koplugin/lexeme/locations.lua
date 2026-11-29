@@ -462,8 +462,8 @@ function Locations.ofAnnotation(ui, item)
     return Locations.at(ui, annotationXPointer(item))
 end
 
--- Turns to the page `location` starts on.
-function Locations.goTo(ui, location)
+-- The page `location` starts on.
+function Locations.pageOf(ui, location)
     if not ui.rolling then return end
     local entry, document = book(ui), ui.document
     local pages = document:getPageCount()
@@ -483,7 +483,13 @@ function Locations.goTo(ui, location)
             return measureBefore(entry, document, document:getPageXPointer(p)) <= start
         end))
     end
-    ui:handleEvent(Event:new("GotoPage", page))
+    return page
+end
+
+-- Turns to the page `location` starts on.
+function Locations.goTo(ui, location)
+    local page = Locations.pageOf(ui, location)
+    if page then ui:handleEvent(Event:new("GotoPage", page)) end
 end
 
 -- Where Amazon's reader left a MOBI book: a byte offset into its HTML, the first number of "lpr" in

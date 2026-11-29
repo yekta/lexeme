@@ -45,16 +45,20 @@ function PowerEvents.install()
         end
     end
 
-    local wait = raw.waitForEvent
-    raw.waitForEvent = function(...)
-        local ok, ev = wait(...)
+    -- Everything waitForEvent returns goes back as it came: a third value says which timer expired,
+    -- and without it KOReader never saw its hold timer go off, so every hold ended as a tap.
+    local function checked(ok, ev, ...)
         if ok == false and ev == EPIPE and not restarting and input.opened_devices["fake_events"] then
             logger.warn("Lexeme: the power events helper stopped")
             restarting = true
             input:close("fake_events")
             UIManager:nextTick(restart)
         end
-        return ok, ev
+        return ok, ev, ...
+    end
+    local wait = raw.waitForEvent
+    raw.waitForEvent = function(...)
+        return checked(wait(...))
     end
 end
 

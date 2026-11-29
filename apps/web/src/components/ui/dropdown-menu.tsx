@@ -190,6 +190,28 @@ function DropdownMenuCheckboxItem({
   );
 }
 
+/** A menu row that turns a setting on and off, with a switch at its end showing which. */
+function DropdownMenuSwitchItem({ className, children, ...props }: MenuPrimitive.CheckboxItem.Props) {
+  return (
+    <MenuPrimitive.CheckboxItem
+      data-slot="dropdown-menu-switch-item"
+      className={cn(
+        "group/switch-item relative flex cursor-default items-center gap-2 rounded-md px-1.5 py-2.5 text-sm outline-hidden select-none focus:bg-accent active:bg-accent focus:text-accent-foreground active:text-accent-foreground focus:**:text-accent-foreground active:**:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        className,
+      )}
+      {...props}
+    >
+      {children}
+      <span
+        data-slot="dropdown-menu-switch"
+        className="ml-auto flex h-5 w-9 shrink-0 items-center rounded-full bg-input group-data-checked/switch-item:bg-primary"
+      >
+        <span className="size-4 translate-x-0.5 rounded-full bg-background shadow-sm transition-transform group-data-checked/switch-item:translate-x-4.5" />
+      </span>
+    </MenuPrimitive.CheckboxItem>
+  );
+}
+
 function DropdownMenuRadioGroup({ ...props }: MenuPrimitive.RadioGroup.Props) {
   return (
     <MenuPrimitive.RadioGroup
@@ -268,6 +290,7 @@ export {
   DropdownMenuLabel,
   DropdownMenuItem,
   DropdownMenuCheckboxItem,
+  DropdownMenuSwitchItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,

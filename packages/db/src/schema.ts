@@ -359,8 +359,9 @@ export const lookups = pgTable(
 
 /**
  * How the user reads: what counts as a day read (minutes read, in a day that
- * starts at `day_starts_at` minutes past midnight), and whether places in a
- * book are given as pages or Kindle locations.
+ * starts at `day_starts_at` minutes past midnight), whether places in a book
+ * are given as pages or Kindle locations, and whether sessions under two
+ * minutes are left out of reading time and lists.
  */
 export const readingGoals = pgTable("reading_goals", {
   user_id: text("user_id")
@@ -372,6 +373,9 @@ export const readingGoals = pgTable("reading_goals", {
   position_unit: text("position_unit").notNull().default("location"),
   /** When position_unit was last chosen, on a device or here; the latest choice wins. */
   position_unit_changed_at: timestamp("position_unit_changed_at", { withTimezone: true }),
+  hide_short_sessions: boolean("hide_short_sessions").notNull().default(true),
+  /** When hide_short_sessions was last chosen, on a device or here; the latest choice wins. */
+  hide_short_sessions_changed_at: timestamp("hide_short_sessions_changed_at", { withTimezone: true }),
   created_at: createdAt(),
   updated_at: updatedAt(),
 });

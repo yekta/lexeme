@@ -66,7 +66,6 @@ export function bookDays(reads: readonly TPageRead[], dayStartsAt = DEFAULT_DAY_
   return [...byKey.values()].map(({ pageSet, ...day }) => ({ ...day, pages: pageSet.size }));
 }
 
-/** Page reads grouped into sittings per book, newest first. */
 /**
  * The Kindle locations a page likely covered, from its place in the book, for a
  * visit recorded without them: what the device works out for visits it recorded
@@ -78,59 +77,94 @@ export function estimatedPageLocations(page: number, totalPages: number, locatio
   return { location, end_location: Math.max(location + 1, Math.floor((page / totalPages) * locations) + 1) };
 }
 
-export function readingSessions(reads: readonly TPageRead[], gapSeconds = SESSION_GAP_SECONDS): TReadingSession[] {
+type TTimedRead = { book_id: string; started_at: number; seconds: number };
+
+/** Page reads grouped into sittings per book, each in the order read. */
+function sittings<T extends TTimedRead>(reads: readonly T[], gapSeconds: number): T[][] {
   const sorted = [...reads].sort((a, b) => a.book_id.localeCompare(b.book_id) || a.started_at - b.started_at);
-  const sessions: TReadingSession[] = [];
-  type TCurrent = Omit<TReadingSession, "pages" | "locations"> & { pageSet: Set<number>; locationSet: Set<number> | null };
-  let current: TCurrent | undefined;
-  const finish = () => {
-    if (!current) return;
-    const { pageSet, locationSet, ...session } = current;
-    sessions.push({ ...session, pages: pageSet.size, locations: locationSet?.size ?? null });
-  };
+  const groups: T[][] = [];
+  let current: T[] = [];
+  let endedAt = 0;
   for (const read of sorted) {
-    const end = read.started_at + read.seconds * 1000;
-    if (!current || current.book_id !== read.book_id || read.started_at - current.ended_at > gapSeconds * 1000) {
-      finish();
-      current = {
-        book_id: read.book_id,
-        started_at: read.started_at,
-        ended_at: end,
-        seconds: 0,
-        pageSet: new Set(),
-        locationSet: new Set(),
-      };
+    const first = current[0];
+    if (!first || first.book_id !== read.book_id || read.started_at - endedAt > gapSeconds * 1000) {
+      current = [];
+      groups.push(current);
+      endedAt = read.started_at;
     }
-    current.ended_at = Math.max(current.ended_at, end);
-    current.seconds += read.seconds;
-    current.pageSet.add(read.page);
-    if (read.location == null || read.end_location == null) {
-      current.locationSet = null;
-    } else if (current.locationSet) {
+    current.push(read);
+    endedAt = Math.max(endedAt, read.started_at + read.seconds * 1000);
+  }
+  return groups;
+}
+
+/** Page reads grouped into sittings per book, newest first. */
+export function readingSessions(reads: readonly TPageRead[], gapSeconds = SESSION_GAP_SECONDS): TReadingSession[] {
+  const sessions = sittings(reads, gapSeconds).map((group): TReadingSession => {
+    const pages = new Set<number>();
+    let locations: Set<number> | null = new Set();
+    let seconds = 0;
+    let endedAt = 0;
+    for (const read of group) {
+      seconds += read.seconds;
+      endedAt = Math.max(endedAt, read.started_at + read.seconds * 1000);
+      pages.add(read.page);
+      if (read.location == null || read.end_location == null) {
+        locations = null;
+        continue;
+      }
+      if (!locations) continue;
       for (let location = read.location; location < Math.max(read.end_location, read.location + 1); location++) {
-        current.locationSet.add(location);
+        locations.add(location);
       }
     }
-  }
-  finish();
+    const book_id = group[0]?.book_id ?? "";
+    const started_at = group[0]?.started_at ?? 0;
+    return { book_id, started_at, ended_at: endedAt, seconds, pages: pages.size, locations: locations?.size ?? null };
+  });
   return sessions.sort((a, b) => b.started_at - a.started_at);
 }
+
+/** A session shorter than this (opening a book to look something up, say) is a short session. */
+export const SHORT_SESSION_SECONDS = 2 * 60;
+
+export function isShortSession(session: { seconds: number }): boolean {
+  return session.seconds < SHORT_SESSION_SECONDS;
+}
+
+/** The page reads that aren't part of a short session. */
+export function withoutShortSessions<T extends TTimedRead>(reads: readonly T[], gapSeconds = SESSION_GAP_SECONDS): T[] {
+  return sittings(reads, gapSeconds)
+    .filter((group) => !isShortSession({ seconds: group.reduce((sum, read) => sum + read.seconds, 0) }))
+    .flat();
+}
+
+/** Whether short sessions are left out of reading time and lists, unless the user changes it. */
+export const DEFAULT_HIDE_SHORT_SESSIONS = true;
 
 /** Less reading than this gives a speed too noisy to show. */
 export const MIN_SPEED_SECONDS = 10 * 60;
 
-/** Locations or pages read per hour across sessions, counting only sessions that know that unit. */
-export function readingSpeed(sessions: readonly TReadingSession[], unit: TPositionUnit): number | null {
-  let amount = 0;
+/**
+ * A book's locations or pages read per hour: each one counted once, however many visits saw it, over
+ * the time of the visits. For locations, only visits that know theirs count.
+ */
+export function readingSpeed(reads: readonly TPageRead[], unit: TPositionUnit): number | null {
+  const seen = new Set<number>();
   let seconds = 0;
-  for (const session of sessions) {
-    const read = unit === "location" ? session.locations : session.pages;
-    if (read == null) continue;
-    amount += read;
-    seconds += session.seconds;
+  for (const read of reads) {
+    if (unit === "page") {
+      seen.add(read.page);
+    } else {
+      if (read.location == null || read.end_location == null) continue;
+      for (let location = read.location; location < Math.max(read.end_location, read.location + 1); location++) {
+        seen.add(location);
+      }
+    }
+    seconds += read.seconds;
   }
   if (seconds < MIN_SPEED_SECONDS) return null;
-  return Math.round((amount / seconds) * 3600);
+  return Math.round((seen.size / seconds) * 3600);
 }
 
 /** Seconds read per day, across all books. */

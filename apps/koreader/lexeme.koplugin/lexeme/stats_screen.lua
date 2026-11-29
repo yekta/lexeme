@@ -49,7 +49,7 @@ function StatsScreen:render(bb, x, y, w, h)
     if not result then return self:paintLoading(bb, x, y, w) end
     self:paintSummary(bb, x, y, w, result)
     self:paintChart(bb, x, y, w, result)
-    self:paintNote(bb, x, y, w, h, is_lexeme and StatsPage.LEXEME_NOTE or StatsPage.LOCAL_DAYS_NOTE)
+    self:paintNote(bb, x, y, w, h, is_lexeme and StatsPage.LEXEME_NOTE or StatsPage.LOCAL_NOTE)
 end
 
 function StatsScreen:paintSummary(bb, x, y, w, result)

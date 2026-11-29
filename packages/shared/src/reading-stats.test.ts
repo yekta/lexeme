@@ -17,6 +17,7 @@ import {
   readingSpeed,
   readingStreak,
   secondsByDay,
+  withoutShortSessions,
   type TPageRead,
 } from "./reading-stats.ts";
 
@@ -143,23 +144,35 @@ test("a session with a page of unknown locations has no location count", () => {
   assert.equal(session?.locations, null);
 });
 
-test("speed is locations per hour across the sessions that know their locations", () => {
-  const session = (seconds: number, pages: number, locations: number | null) => ({
-    book_id: "a",
-    started_at: 0,
-    ended_at: seconds * 1000,
-    seconds,
-    pages,
-    locations,
-  });
-  const sessions = [session(1800, 10, 150), session(1800, 12, 210), session(600, 4, null)];
-  assert.equal(readingSpeed(sessions, "location"), 360);
-  assert.equal(readingSpeed(sessions, "page"), 22);
+const located = (page: number, hour: number, seconds: number, location: number, end_location: number) => ({
+  ...read(page, hour, 0, seconds),
+  location,
+  end_location,
+});
+
+test("speed counts each location once, however many visits saw it", () => {
+  // Pages 1-3 over 30 minutes, then page 3 again at the start of the next sitting.
+  const reads = [located(1, 9, 600, 1, 11), located(2, 9, 600, 11, 21), located(3, 9, 600, 21, 31), located(3, 21, 600, 21, 31)];
+  assert.equal(readingSpeed(reads, "location"), 45);
+  assert.equal(readingSpeed(reads, "page"), 5);
+});
+
+test("location speed leaves out visits without locations", () => {
+  const reads = [located(1, 9, 1800, 1, 151), read(2, 9, 30, 1800)];
+  assert.equal(readingSpeed(reads, "location"), 300);
 });
 
 test("too little reading has no speed", () => {
-  const sessions = [{ book_id: "a", started_at: 0, ended_at: 60_000, seconds: 60, pages: 2, locations: 30 }];
-  assert.equal(readingSpeed(sessions, "location"), null);
+  assert.equal(readingSpeed([located(1, 9, 60, 1, 31)], "location"), null);
+});
+
+test("reads in a session shorter than two minutes are left out, a longer session's are kept whole", () => {
+  const kept = withoutShortSessions([read(1, 9, 0, 50), read(2, 9, 1, 50), read(3, 9, 30, 150), read(1, 9, 31, 40, "b")]);
+  assert.deepEqual(
+    kept.map((r) => [r.book_id, r.page]),
+    [["a", 3]],
+  );
+  assert.equal(withoutShortSessions([read(1, 9, 0, 60), read(2, 9, 5, 60)]).length, 2);
 });
 
 test("sessions never mix books", () => {

@@ -177,7 +177,7 @@ function Quick:chooseTimer(right, top)
             on_ok = startTimer,
         }:show()
     end })
-    Menu:new{ items = items, right = right, top = top }:show()
+    Menu:new{ items = items, right = right, top = top, columns = 2 }:show()
 end
 
 function Quick:startTimer(m)

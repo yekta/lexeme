@@ -361,6 +361,23 @@ function Settings:highlightsRow()
     }
 end
 
+-- When it changed is kept, so the latest choice wins between the Kindle and Lexeme.
+function Settings:hideShortSessionsRow()
+    return {
+        title = "Hide short sessions",
+        subtitle = "Leave reading sessions under 2 minutes out of your stats and session lists. "
+            .. "They're still recorded.",
+        toggle = G_reader_settings:nilOrTrue("lexeme_hide_short_sessions"),
+        tap = function()
+            G_reader_settings:flipNilOrTrue("lexeme_hide_short_sessions")
+            G_reader_settings:saveSetting("lexeme_hide_short_sessions_changed_at", os.time() * 1000)
+            local Sync = require("lexeme/sync")
+            if Sync.isConnected() then Sync.soon() end
+            self:refresh()
+        end,
+    }
+end
+
 function Settings:lexemePage()
     local Sync = require("lexeme/sync")
     return {
@@ -380,6 +397,7 @@ function Settings:lexemePage()
                         value = tostring(#Words.pending()),
                     },
                     self:highlightsRow(),
+                    self:hideShortSessionsRow(),
                 }
             end
             return {
@@ -398,9 +416,11 @@ function Settings:lexemePage()
                 },
                 {
                     title = "Words waiting to sync",
+                    subtitle = "Words you add while offline wait here until the next sync.",
                     value = tostring(#Words.pending()),
                 },
                 self:highlightsRow(),
+                self:hideShortSessionsRow(),
                 {
                     title = "Disconnect",
                     subtitle = "Stop syncing this Kindle. What's already in Lexeme stays there.",

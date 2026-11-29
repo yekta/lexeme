@@ -87,7 +87,7 @@ export function LCardManage(props: TLCardManageProps) {
                 </Button>
               }
             ></DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-40">
+            <DropdownMenuContent align="end" className="menu-min-w-40">
               <DropdownMenuItem
                 onClick={() => setEditOpen(true)}
               >

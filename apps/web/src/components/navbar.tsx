@@ -123,7 +123,7 @@ export function Navbar({ backHref, title, titleActions, rightActions }: TNavbarP
                   </AvatarFallback>
                 </Avatar>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-48">
+              <DropdownMenuContent align="end" className="menu-min-w-48">
                 <DropdownMenuItem className="font-normal pointer-events-none py-1.25 text-xs text-muted-foreground">
                   <DropdownMenuItemText>{user.email}</DropdownMenuItemText>
                 </DropdownMenuItem>

@@ -60,7 +60,7 @@ export function AddOrImportCardsButton({
           >
             <ChevronDown className="size-5 shrink-0 group-data-popup-open/button:rotate-180 transition" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-40">
+          <DropdownMenuContent align="end" className="menu-min-w-40">
             <DropdownMenuItem
               onClick={() => {
                 setIsDropdownOpen(false);

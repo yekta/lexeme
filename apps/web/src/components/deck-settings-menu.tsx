@@ -107,7 +107,7 @@ export function DeckSettingsMenu({
             </Button>
           }
         ></DropdownMenuTrigger>
-        <DropdownMenuContent align={align} className="min-w-52">
+        <DropdownMenuContent align={align} className="menu-min-w-52">
           <DropdownMenuItem
             onClick={() => setIsSettingsFormOpen(true)}
           >

@@ -68,7 +68,7 @@ export function ReadingSettingsMenu() {
             </Button>
           }
         />
-        <DropdownMenuContent align="start" className="min-w-56">
+        <DropdownMenuContent align="start" className="menu-min-w-56">
           <DropdownMenuItem
             closeOnClick={false}
             onClick={() => setUnit(unit === "location" ? "page" : "location")}

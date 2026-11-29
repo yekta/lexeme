@@ -216,3 +216,7 @@
     );
   }
 }
+
+@utility menu-min-w-* {
+  --menu-min-width: --spacing(--value(integer));
+}

@@ -29,20 +29,22 @@ export function WordRow({ lookup, bookTitle, isCard }: { lookup: TLookup; bookTi
     <div className="px-4 py-3 flex flex-col gap-2">
       <div className="flex flex-col gap-0.5 min-w-0">
         <div className="flex items-center gap-2">
-          <span className="font-medium">{lookup.word}</span>
-          {isCard && (
+          <span className="font-medium min-w-0 break-words">{lookup.word}</span>
+          {isCard ? (
             <span className="text-[11px] rounded-full border px-1.5 py-px text-muted-foreground">Card</span>
+          ) : (
+            <Button
+              variant="ghost"
+              className="size-8 -my-2 -ml-1 shrink-0 text-muted-foreground"
+              aria-label="Add as card"
+              onClick={() => setIsAdding(true)}
+            >
+              <Plus className="size-4.5" />
+            </Button>
           )}
           <span className="ml-auto text-xs text-muted-foreground shrink-0">
             {formatAgo(lookup.looked_up_at)}
           </span>
-          {isCard ? (
-            <span className="size-9 -my-2 -mr-2.5 shrink-0" />
-          ) : (
-            <Button variant="ghost" className="size-9 -my-2 -mr-2.5 text-muted-foreground" aria-label="Add as card" onClick={() => setIsAdding(true)}>
-              <Plus className="size-5 shrink-0" />
-            </Button>
-          )}
         </div>
         {bookTitle && <span className="text-xs text-muted-foreground truncate">{bookTitle}</span>}
       </div>

@@ -202,11 +202,13 @@ function DropdownMenuSwitchItem({ className, children, ...props }: MenuPrimitive
       {...props}
     >
       {children}
-      <span
-        data-slot="dropdown-menu-switch"
-        className="ml-auto flex h-5 w-9 shrink-0 items-center rounded-full bg-input group-data-checked/switch-item:bg-primary"
-      >
-        <span className="size-4 translate-x-0.5 rounded-full bg-background shadow-sm transition-transform group-data-checked/switch-item:translate-x-4.5" />
+      <span className="ml-auto shrink-0 pl-4">
+        <span
+          data-slot="dropdown-menu-switch"
+          className="flex h-5 w-9 items-center rounded-full bg-input group-data-checked/switch-item:bg-primary"
+        >
+          <span className="size-4 translate-x-0.5 rounded-full bg-background shadow-sm transition-transform group-data-checked/switch-item:translate-x-4.5" />
+        </span>
       </span>
     </MenuPrimitive.CheckboxItem>
   );

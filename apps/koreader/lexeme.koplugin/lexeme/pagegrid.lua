@@ -1,4 +1,5 @@
 -- Page overview: the book's pages as a 3 x 3 grid of thumbnails.
+local Geom = require("ui/geometry")
 local UIManager = require("ui/uimanager")
 
 local C = require("lexeme/controls")
@@ -80,12 +81,16 @@ function PageGrid:render(bb, x, y, w, h)
 
     local bottom = y + h - D.s(1696 - 1500)
     D.rect(bb, x, bottom, w, D.s(4))
-    local chapter = self.ui.toc:getTocTitleByPage(self.first) or ""
+    -- Dragged, the chapter above follows the knob, and the grid turns to it once the finger lifts.
+    local preview = self.slider_preview
+    local shown = preview and math.floor(preview.value + 0.5) or self.first
+    local chapter = self.ui.toc:getTocTitleByPage(shown) or ""
     D.textCenter(bb, x + w / 2, bottom + D.s(66), D.face("regular", 36), chapter, D.BLACK, w - D.s(260))
     C.slider(self, bb, {
         x0 = x + D.s(186), x1 = x + D.s(1086), cy = bottom + D.s(140),
         min = 1, max = self.count, value = self.first, continuous = true,
-        knob = D.s(60), thick = D.s(12), thin = D.s(3),
+        knob = D.s(60), thick = D.s(12), thin = D.s(3), drag = true, settle = true, id = "pages",
+        preview_region = Geom:new{ x = x, y = bottom, w = w, h = y + h - bottom },
         on_change = function(value)
             local page = math.max(1, math.min(self.count, math.floor(value + 0.5)))
             self.first = math.floor((page - 1) / (COLS * ROWS)) * COLS * ROWS + 1

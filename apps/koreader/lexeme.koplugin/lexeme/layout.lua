@@ -91,6 +91,22 @@ local function set(key, value)
     G_reader_settings:saveSetting(key, value)
 end
 
+-- A book can keep a font size of its own (Aa > Font > "This book only"), in its settings; every
+-- other book follows the reader's size. Some books set their text smaller than others, and someone
+-- reading several at once would otherwise change the size at every switch.
+local BOOK_SIZE = "lexeme_book_size"
+
+-- The book's own size level, or nil when it follows the reader's.
+function Layout.bookSize(ui)
+    local settings = ui and ui.doc_settings
+    return settings and tonumber(settings:readSetting(BOOK_SIZE)) or nil
+end
+
+-- The size level the book is read at.
+function Layout.size(ui)
+    return Layout.bookSize(ui) or Layout.get("lexeme_size")
+end
+
 -- The font size at a level, whole or half, in reference pixels.
 function Layout.sizeAt(level)
     level = math.max(1, math.min(#Layout.SIZES, tonumber(level) or DEFAULTS.lexeme_size))
@@ -136,14 +152,14 @@ function Layout.setFont(ui, name)
 end
 
 -- The font size crengine gets and the CSS multiple that brings it to the Kindle's size.
-local function engineSize()
-    local px = D.s(Layout.sizeAt(Layout.get("lexeme_size")))
+local function engineSize(ui)
+    local px = D.s(Layout.sizeAt(Layout.size(ui)))
     local scale = math.ceil(px / MAX_ENGINE_SIZE)
     return math.floor(px / scale + 0.5), scale, px
 end
 
 function Layout.css(ui)
-    local _, scale, px = engineSize()
+    local _, scale, px = engineSize(ui)
     return require("lexeme/typography").css{
         size_px = px,
         scale = scale,
@@ -165,16 +181,36 @@ local function toKoreaderUnits(px)
 end
 
 local function applySize(ui)
-    local size = engineSize()
+    local size = engineSize(ui)
     ui.document.configurable.font_size = toKoreaderUnits(size)
-    G_reader_settings:saveSetting("copt_font_size", ui.document.configurable.font_size)
+    if not Layout.bookSize(ui) then
+        G_reader_settings:saveSetting("copt_font_size", ui.document.configurable.font_size)
+    end
     ui.document:setFontSize(size)
 end
 
+-- Saved at once, as the reader's settings are.
+local function saveBookSize(ui, level)
+    if level then ui.doc_settings:saveSetting(BOOK_SIZE, level) else ui.doc_settings:delSetting(BOOK_SIZE) end
+    ui.doc_settings:flush()
+end
+
+-- Sets the size of the book in `ui`: its own, when it keeps one, otherwise every book's.
 function Layout.setSize(ui, level)
-    set("lexeme_size", level)
+    if Layout.bookSize(ui) then saveBookSize(ui, level) else set("lexeme_size", level) end
     applySize(ui)
     applyCss(ui)
+end
+
+-- On, the book keeps the size it's at now as its own, and size changes in it stay with it. Off, it
+-- goes back to the reader's size.
+function Layout.setBookOnly(ui, on)
+    local before = Layout.size(ui)
+    saveBookSize(ui, on and before or nil)
+    if Layout.size(ui) ~= before then
+        applySize(ui)
+        applyCss(ui)
+    end
 end
 
 -- Settings > Reading options. Off, the reader's font replaces the book's, as on a Kindle.
@@ -431,21 +467,23 @@ function Layout.setHidden(theme, hidden)
     G_reader_settings:saveSetting("lexeme_hidden_themes", all)
 end
 
-local function matches(theme)
-    return Layout.get("lexeme_size") == theme.size and Layout.get("lexeme_line_spacing") == theme.line_spacing
+local function matches(theme, ui)
+    return Layout.size(ui) == theme.size and Layout.get("lexeme_line_spacing") == theme.line_spacing
         and Layout.get("lexeme_margins") == theme.margins
         and (theme.font == nil or theme.font == Layout.get("lexeme_font"))
         and (theme.bold == nil or theme.bold == Layout.get("lexeme_bold"))
 end
 
--- The theme the current settings match, or nil for custom settings.
-function Layout.currentTheme()
+-- The theme the settings of the book in `ui` match, or nil for custom settings.
+function Layout.currentTheme(ui)
     for _, theme in ipairs(Layout.allThemes()) do
-        if matches(theme) then return theme end
+        if matches(theme, ui) then return theme end
     end
 end
 
+-- A theme is for every book: one keeping a size of its own takes the theme's.
 function Layout.applyTheme(ui, theme)
+    if Layout.bookSize(ui) then saveBookSize(ui, nil) end
     if theme.font then Layout.setFont(ui, theme.font) end
     Layout.setBold(ui, theme.bold or 0)
     Layout.setSize(ui, theme.size)
@@ -453,13 +491,13 @@ function Layout.applyTheme(ui, theme)
     Layout.setMargins(ui, theme.margins)
 end
 
-function Layout.saveTheme(label)
+function Layout.saveTheme(label, ui)
     local themes = Layout.savedThemes()
     table.insert(themes, 1, {
         label = label,
         font = Layout.get("lexeme_font"),
         bold = Layout.get("lexeme_bold"),
-        size = Layout.get("lexeme_size"),
+        size = Layout.size(ui),
         line_spacing = Layout.get("lexeme_line_spacing"),
         margins = Layout.get("lexeme_margins"),
     })

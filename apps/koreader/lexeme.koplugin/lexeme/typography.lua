@@ -236,6 +236,45 @@ local function number(n)
     return (string.format("%.4f", n):gsub("0+$", ""):gsub("%.$", ""))
 end
 
+-- Font sizes from which text counts as display type, by unit.
+local DISPLAY_SIZE = { em = 1.5, rem = 1.5, ["%"] = 150, pt = 18, px = 24 }
+
+local function displaySize(value)
+    if not value then return false end
+    value = value:lower()
+    if value == "x-large" or value == "xx-large" or value == "xxx-large" then return true end
+    local amount, unit = value:match("^([%d.]+)%s*(%a*%%?)$")
+    local least = DISPLAY_SIZE[unit]
+    return least ~= nil and tonumber(amount) ~= nil and tonumber(amount) >= least
+end
+
+-- One selector of a list, for an element that keeps the book's line height: a heading, a drop
+-- cap, display type, or a line height of 0 (images and spacers set flush).
+local function decorative(selector, decls)
+    local subject = (selector:match("([^%s>+~]+)$") or selector):lower()
+    if subject:match("^h[1-6]$") or subject:match("^h[1-6][^%w_%-]") then return true end
+    if subject:find("first%-letter") then return true end
+    local float = decls.float and decls.float:lower()
+    if float == "left" or float == "right" then return true end
+    if displaySize(decls["font-size"]) then return true end
+    return tonumber(decls["line-height"]:match("^[%d.]+")) == 0
+end
+
+--[[
+The selectors of a book's rule that keep the line height it sets, joined; nil for none. Running
+text follows the reader's line spacing even where the book sets its own (as Readium CSS does for
+p, li and div): books made from Word documents give every paragraph a fixed one.
+]]
+function Typography.keepsLineHeight(rule)
+    if not rule.decls["line-height"] then return nil end
+    local kept = {}
+    for part in rule.selector:gmatch("[^,]+") do
+        local selector = part:match("^%s*(.-)%s*$")
+        if selector ~= "" and decorative(selector, rule.decls) then table.insert(kept, selector) end
+    end
+    return #kept > 0 and table.concat(kept, ", ") or nil
+end
+
 -- The reader's font replaces the book's, as on a Kindle with Publisher Font off; code stays monospace.
 local FONT_FAMILY_CSS = [[
 body, body * { font-family: inherit !important; }
@@ -258,9 +297,9 @@ function Typography.css(opts)
     end
     local book = opts.document and bookRules(opts.document) or { rules = {} }
     for _, rule in ipairs(book.rules) do
-        -- A line height the book sets itself (drop caps, display type) still wins.
-        if rule.decls["line-height"] then
-            table.insert(out, string.format("%s { line-height: %s !important; }", rule.selector,
+        local selectors = Typography.keepsLineHeight(rule)
+        if selectors then
+            table.insert(out, string.format("%s { line-height: %s !important; }", selectors,
                 rule.decls["line-height"]))
         end
     end

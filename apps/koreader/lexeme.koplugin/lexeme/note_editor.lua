@@ -36,6 +36,9 @@ local HEADER = { y = 60, h = 94 }
 local TEXT = { x = 145, right = 1089, baseline = 221, px = 43, pitch = 57, last_baseline = 700 }
 local CURSOR = { w = 3, above = 40, below = 13, gap = 11 }
 -- ⋮'s menu: 32 px items 61 px in from its left, a 4 px grey rule between them.
+-- The card on screen, if any: closing the book keeps what's in it (NoteEditor.keepOpen).
+local open_editor
+
 local MENU = { x = 482, y = 159, w = 553, h = 268, border = 4, text_x = 543, px = 32,
     items = { { baseline = 233, top = 163, h = 138 }, { baseline = 374, top = 305, h = 117 } },
     rule = { y = 301, h = 4, gray = 215 } }
@@ -53,6 +56,7 @@ end
 function NoteEditor:init()
     View.init(self)
     self.covers_fullscreen = false
+    open_editor = self
     local annotation = self.ui.annotation.annotations[self.index]
     self.text = annotation and annotation.note or ""
     self.keyboard = Keyboard.new{
@@ -200,10 +204,29 @@ function NoteEditor:keep(note)
     end
 end
 
+function NoteEditor:onCloseWidget()
+    if open_editor == self then open_editor = nil end
+end
+
+function NoteEditor:written()
+    return trimmed(self.text) ~= "" and self.text or nil
+end
+
 -- Closes the card, keeping what's written.
 function NoteEditor:finish()
     self:close("ui")
-    self:keep(trimmed(self.text) ~= "" and self.text or nil)
+    self:keep(self:written())
+end
+
+-- The book is closing with the card open (Restart or Exit KOReader, another book): what's written is
+-- kept, as ✕ would. KOReader drops the windows still open when it quits, without a word to them.
+function NoteEditor.keepOpen()
+    local editor = open_editor
+    if not editor then return end
+    open_editor = nil
+    editor:stopRepeat()
+    UIManager:close(editor)
+    editor:keep(editor:written())
 end
 
 function NoteEditor:delete()

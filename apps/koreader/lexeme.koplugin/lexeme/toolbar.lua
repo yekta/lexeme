@@ -192,7 +192,7 @@ local function thumbnail(ui, page, tw, th)
                     and doc:getPageFromXPointer(item.pos0) <= page and doc:getPageFromXPointer(item.pos1) >= page then
                 for _, box in ipairs(doc:getScreenBoxesFromPositions(item.pos0, item.pos1, true)) do
                     if box.y >= 0 and box.y < h then
-                        full:darkenRect(box.x + 1, box.y, math.max(1, box.w - 2), box.h, 71 / 255)
+                        full:darkenRect(box.x + 1, box.y, math.max(1, box.w - 2), box.h, 59 / 255)
                     end
                 end
             end

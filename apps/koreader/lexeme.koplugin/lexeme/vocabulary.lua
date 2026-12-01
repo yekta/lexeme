@@ -439,6 +439,17 @@ function Vocabulary.counts(lang, book)
     return counts
 end
 
+-- How many words were looked up in the book titled `title`.
+function Vocabulary.wordsInBook(title)
+    title = title and util.trim(title) or ""
+    if title == "" or lfs.attributes(PATH, "mode") ~= "file" then return 0 end
+    local rows = read(function(conn)
+        return all(conn, [[SELECT COUNT(DISTINCT l.word_id) FROM lookups l JOIN books b ON b.id = l.book_id
+            WHERE b.title = ? COLLATE NOCASE;]], title)
+    end)
+    return rows and rows[1] and rows[1][1] or 0
+end
+
 -- The words for the grid: { id, word, stem, lang, mastered, last, count }.
 function Vocabulary.words(opts)
     local rows = read(function(conn)

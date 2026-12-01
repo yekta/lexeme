@@ -262,11 +262,17 @@ function Selection:highlight()
     self:close()
 end
 
+-- A new highlight made only for the note goes again if the note is left empty; one that took in
+-- highlights already there stays, as they would be lost with it.
 function Selection:note()
+    local annotations = self.ui.annotation.annotations
+    local before = #annotations
     local index = self.highlight_index or saveSelection(self.ui)
-    local item = index and self.ui.annotation.annotations[index]
+    local item = index and annotations[index]
     self:close("ui")
-    if item then self.ui.highlight:editNote(index, item.note == nil) end
+    if not item then return end
+    local created = not self.highlight_index and #annotations == before + 1
+    require("lexeme/note_editor").show(self.ui, index, created)
 end
 
 -- Adds the headword the dictionary shows: "absorb" for "absorbed".

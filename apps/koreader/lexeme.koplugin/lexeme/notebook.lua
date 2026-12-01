@@ -30,7 +30,7 @@ end
 
 function Notebook:init()
     View.init(self)
-    self.filter = "all"
+    self.filter = self.filter or "all"
     self.screen = 1
 end
 
@@ -182,7 +182,7 @@ function Notebook:openItemMenu(entry, right, top)
             text = entry.item.note and "Edit note" or "Add note",
             callback = function()
                 self:close()
-                self.ui.bookmark:setBookmarkNote(entry.index, not entry.item.note)
+                require("lexeme/note_editor").show(self.ui, entry.index, false)
             end,
         },
         {
@@ -213,8 +213,9 @@ function Notebook:onSwipe(direction, ges)
     return true
 end
 
-function Notebook.show(ui)
-    UIManager:show(Notebook:new{ ui = ui }, "flashui")
+-- `filter`: "highlight", "note" or "bookmark" to show only those.
+function Notebook.show(ui, filter)
+    UIManager:show(Notebook:new{ ui = ui, filter = filter }, "flashui")
 end
 
 Scrollbar.extend(Notebook)

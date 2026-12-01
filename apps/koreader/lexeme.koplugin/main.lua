@@ -175,6 +175,9 @@ function Lexeme:onAnnotationsModified()
 end
 
 function Lexeme:onCloseDocument()
+    -- A note being written in the card is kept, as closing the card would.
+    local NoteEditor = package.loaded["lexeme/note_editor"]
+    if NoteEditor then NoteEditor.keepOpen() end
     require("lexeme/memory").soon()
     require("lexeme/cachesave").stop()
     require("lexeme/highlight_positions").save(self.ui)

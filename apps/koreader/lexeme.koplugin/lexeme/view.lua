@@ -173,13 +173,15 @@ end
 
 
 -- Keeps `p` pressed through the redraws the tap causes, for LINGER after it, then draws it plain.
+-- A key tapped before then takes over the pressed look, and the next redraw paints this one plain;
+-- its place on the screen is still refreshed here, as a view that refreshes only part of itself
+-- while typing (the note card) would leave the outline showing.
 function View:linger(p)
     local region = Geom:new{ x = p.x, y = p.y, w = p.w, h = p.h }
     local lingering = { pressed = p, untill = time.now() + LINGER }
     self.lingering = lingering
     UIManager:scheduleIn(time.to_s(LINGER), function()
-        if self.lingering ~= lingering then return end
-        self.lingering = nil
+        if self.lingering == lingering then self.lingering = nil end
         if shown(self) then UIManager:setDirty(self:redrawTarget(), "fast", region) end
     end)
 end

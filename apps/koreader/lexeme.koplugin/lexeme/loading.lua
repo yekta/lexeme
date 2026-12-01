@@ -29,19 +29,37 @@ end
 
 -- Shows it now, before whatever blocks next; closes itself if nothing does within `timeout` seconds.
 -- `still` leaves the spinner unturned, for a book big enough that the memory the turning takes
--- is better left to laying it out.
-function Loading.show(timeout, still)
+-- is better left to laying it out. `path` is the book opening, if it's for one.
+function Loading.show(timeout, still, path)
     Loading.close()
-    current = Loading:new{}
+    current = Loading:new{ turning = not still, book = path }
     UIManager:show(current, "flashui")
     -- Drawn now, without waiting for the flash to finish, which would keep the book from
     -- starting to load.
     require("lexeme/flash").withoutWaiting(UIManager.forceRePaint, UIManager)
-    if not still then Spinner.start(current:spinnerBox()) end
+    if current.turning then Spinner.start(current:spinnerBox()) end
     local shown = current
     UIManager:scheduleIn(timeout or 20, function()
         if current == shown then Loading.close() end
     end)
+end
+
+function Loading.isShown()
+    return current ~= nil
+end
+
+function Loading.path()
+    return current and current.book
+end
+
+-- Stops the spinner while the Kindle sleeps (lexeme/opening_sleep).
+function Loading.pause()
+    Spinner.stop()
+end
+
+-- Turns it again, once the screen is painted.
+function Loading.resume()
+    if current and current.turning then Spinner.start(current:spinnerBox()) end
 end
 
 function Loading.close()

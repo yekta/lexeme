@@ -34,7 +34,10 @@ local function actions(ui)
         more_items = function()
             return {
                 { text = "Vocabulary Builder", callback = function() require("lexeme/vocabulary_screen").show(ui) end },
-                { text = "About this book", callback = function() require("lexeme/about").open(ui.document.file) end },
+                {
+                    text = "About this book",
+                    callback = function() require("lexeme/about").open(ui.document.file, ui) end,
+                },
                 { text = "Settings", callback = function() require("lexeme/settings").show() end },
             }
         end,
@@ -55,7 +58,7 @@ local function showEndOfBook(ui)
                 callback = function() ui.status:markBook() end,
             },
             { text = "Go to beginning", callback = function() ui.gotopage:onGoToBeginning() end },
-            { text = "About this book", callback = function() require("lexeme/about").open(book.path) end },
+            { text = "About this book", callback = function() require("lexeme/about").open(book.path, ui) end },
             { text = "Go to Home", callback = function() ui:onHome() end },
         }
     end

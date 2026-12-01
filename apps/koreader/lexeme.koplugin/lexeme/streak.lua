@@ -86,7 +86,7 @@ local function noonOf(key)
 end
 
 Streak.SHORT_SESSION_SECONDS = 2 * 60
-local SESSION_GAP_SECONDS = 10 * 60
+Streak.SESSION_GAP_SECONDS = 10 * 60
 
 -- Whether sessions under SHORT_SESSION_SECONDS are left out of reading time, as chosen here or in Lexeme.
 function Streak.hidesShortSessions()
@@ -96,7 +96,7 @@ end
 --[[
 SQL for the page visits since `since` that count toward reading time, as (id_book, start_time,
 duration): all of them, or, while short sessions are hidden, those in a book's sessions (visits with
-no pause over SESSION_GAP_SECONDS) of SHORT_SESSION_SECONDS or more, as Lexeme counts them. Sessions
+no pause over Streak.SESSION_GAP_SECONDS) of SHORT_SESSION_SECONDS or more, as Lexeme counts them. Sessions
 are worked out from a day before `since`, so one under way then isn't cut short.
 ]]
 local function countedVisits(since)
@@ -115,7 +115,7 @@ local function countedVisits(since)
         long AS (SELECT id_book, session FROM sessions GROUP BY 1, 2 HAVING total(duration) >= %d)
         SELECT id_book, start_time, duration FROM sessions JOIN long USING (id_book, session)
         WHERE start_time >= %d]],
-        math.max(0, since - 86400), SESSION_GAP_SECONDS, Streak.SHORT_SESSION_SECONDS, since)
+        math.max(0, since - 86400), Streak.SESSION_GAP_SECONDS, Streak.SHORT_SESSION_SECONDS, since)
 end
 
 -- Seconds read on this Kindle per day since `since`, from KOReader's statistics.

@@ -3,7 +3,7 @@ import { ChevronRightIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
-/** The last row of a shortened list, linking to all of it. */
+/** The last row of a preview list, linking to all of it. */
 export function SeeAllRow({
   href,
   standalone,

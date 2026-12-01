@@ -1,6 +1,7 @@
 -- About this book: the cover, title and author, the reading done in it, the book itself and its
 -- own description, a screen at a time.
 local lfs = require("libs/libkoreader-lfs")
+local logger = require("logger")
 
 local BookStats = require("lexeme/book_stats")
 local Books = require("lexeme/books")
@@ -100,7 +101,13 @@ function About:init()
     -- Shell:paintCover keeps where it drew each cover, for the library's taps.
     self.cover_boxes = {}
     self.book = Books.forPath(self.path)
-    self.stats = BookStats.of(self.book, self.ui)
+    local ok, stats = pcall(BookStats.of, self.book, self.ui)
+    if not ok then
+        logger.warn("Lexeme: about this book:", stats)
+        stats = { seconds = 0, sessions = 0, days = 0, highlights = 0, notes = 0, status = self.book.status,
+            percent = self.book.percent }
+    end
+    self.stats = stats
     self.stats.title = self.book.title
     self.reading_rows = readingRows(self.stats)
     self.book_rows = bookRows(self.book, self.stats, bookInfo(self.path))
@@ -212,6 +219,14 @@ function About:render(bb, x, y, w, h)
     D.text(bb, x + D.s(139), y + D.s(168), D.face("bold", 34), "About this book")
     D.rect(bb, x, y + D.s(212), w, D.s(4), D.gray(170))
 
+    local ok, err = pcall(self.paintContent, self, bb, x, y, w, h)
+    if not ok then
+        logger.warn("Lexeme: about this book:", err)
+        D.text(bb, x + D.s(SIDE), y + D.s(TOP + 60), D.face("regular", 32), "This book's details couldn't be shown.")
+    end
+end
+
+function About:paintContent(bb, x, y, w, h)
     local top, bottom = y + D.s(TOP), y + h - D.s(BOTTOM_GAP)
     local layout = self:layout(w, bottom - top)
     self.screen_count = #layout.screens

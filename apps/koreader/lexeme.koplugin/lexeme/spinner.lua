@@ -61,10 +61,20 @@ function Spinner.prepare(size)
     return frames
 end
 
--- Ends with KOReader: a child left behind would turn the spinner over whatever shows next.
-local function spin(frames, x, y, size, parent)
+local function lightLevel(path)
+    local f = path and io.open(path, "r")
+    if not f then return nil end
+    local level = tonumber(f:read("*l"))
+    f:close()
+    return level
+end
+
+-- Ends with KOReader, which would leave it turning over whatever shows next, and when the front light
+-- goes out as the Kindle goes to sleep: drawing to the screen as it sleeps can leave the screen stuck.
+local function spin(frames, x, y, size, parent, light)
+    local lit = (lightLevel(light) or 0) > 0
     local i = 0
-    while ffi.C.getppid() == parent do
+    while ffi.C.getppid() == parent and not (lit and lightLevel(light) == 0) do
         Screen.bb:blitFrom(frames[i % FRAMES + 1], x, y, 0, 0, size, size)
         Screen:refreshFast(x, y, size, size)
         ffiutil.usleep(FRAME_SECONDS * 1e6)
@@ -77,7 +87,9 @@ function Spinner.start(x, y, size)
     Spinner.stop()
     local frames = Spinner.prepare(size)
     local parent = ffi.C.getpid()
-    spinner_pid = ffiutil.runInSubProcess(function() spin(frames, x, y, size, parent) end) or nil
+    local powerd = require("device").powerd
+    local light = powerd and powerd.fl_intensity_files and powerd.fl_intensity_files[1]
+    spinner_pid = ffiutil.runInSubProcess(function() spin(frames, x, y, size, parent, light) end) or nil
 end
 
 function Spinner.stop()

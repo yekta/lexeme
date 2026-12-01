@@ -168,7 +168,7 @@ local function themeLabel(bb, x, cy, label, selected)
 end
 
 function Aa:paintThemes(bb, x, top, w, bottom)
-    local current = Layout.currentTheme()
+    local current = Layout.currentTheme(self.ui)
     local items = {}
     if not current then table.insert(items, { custom = true }) end
     for _, theme in ipairs(Layout.allThemes()) do
@@ -208,14 +208,14 @@ function Aa:askThemeName(index)
         on_done = function(name)
             name = name:gsub("^%s+", ""):gsub("%s+$", "")
             if name == "" then return end
-            if index then Layout.renameTheme(index, name) else Layout.saveTheme(name) end
+            if index then Layout.renameTheme(index, name) else Layout.saveTheme(name, self.ui) end
             self:refresh()
         end,
     }
 end
 
 function Aa:paintManageThemes(bb, x, top, w)
-    local current = Layout.currentTheme()
+    local current = Layout.currentTheme(self.ui)
     local rows = {}
     if not current then table.insert(rows, { custom = true }) end
     for _, theme in ipairs(Layout.allThemes()) do table.insert(rows, { theme = theme }) end
@@ -281,10 +281,26 @@ function Aa:paintFont(bb, x, top, w)
         Layout.setBold(self.ui, v)
         self:changed()
     end)
-    sliderRow("Size", top + D.s(1293 - 790), Layout.get("lexeme_size"), 1, #Layout.SIZES, function(v)
+    local size_y = top + D.s(1293 - 790)
+    sliderRow("Size", size_y, Layout.size(self.ui), 1, #Layout.SIZES, function(v)
         Layout.setSize(self.ui, v)
         self:changed()
     end, Layout.SIZE_STEP)
+
+    -- "This book only": the size stays with this book; other books keep theirs.
+    local own = Layout.bookSize(self.ui) ~= nil
+    local own_y = size_y + D.s(1398 - 1293)
+    local toggle_right = x + w - D.s(1272 - 1183)
+    D.text(bb, x + D.s(61), own_y + D.s(10), D.face("regular", 30), "This book only")
+    C.toggle(bb, toggle_right, own_y, own)
+    if own then
+        D.textRight(bb, toggle_right - D.s(84 + 26), own_y + D.s(9), D.face("regular", 26),
+            "Other books: " .. tostring(Layout.get("lexeme_size")), D.gray(110))
+    end
+    self:hit(x, own_y - D.s(42), w, D.s(84), function()
+        Layout.setBookOnly(self.ui, not own)
+        self:changed()
+    end)
 
     local spacing_y = top + D.s(1500 - 790)
     D.text(bb, x + D.s(63), spacing_y, label, "Spacing")

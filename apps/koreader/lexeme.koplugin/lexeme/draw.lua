@@ -266,11 +266,16 @@ function D.kindleImage(bb, path, w, h, box_x, box_y, box_w, box_h)
     return true
 end
 
--- Draws a picture, such as a book cover, whole at x, y. Dark mode inverts the whole screen, so the
--- picture is inverted first and shows in its own colours, as KOReader's images do.
+-- Draws a picture, such as a book cover, whole at x, y, dithered to the screen's greys where KOReader
+-- dithers its own images. Dark mode inverts the whole screen, so the picture is inverted first and
+-- shows in its own colours, as KOReader's images do.
 function D.picture(bb, image, x, y)
     local w, h = image:getWidth(), image:getHeight()
-    bb:blitFrom(image, x, y, 0, 0, w, h)
+    if Device.screen.sw_dithering then
+        bb:ditherblitFrom(image, x, y, 0, 0, w, h)
+    else
+        bb:blitFrom(image, x, y, 0, 0, w, h)
+    end
     if Device.screen.night_mode then bb:invertRect(x, y, w, h) end
 end
 

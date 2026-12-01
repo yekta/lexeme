@@ -39,7 +39,7 @@ end
 local function load()
     local conn = require("lua-ljsqlite3/init").open(CATALOG, "ro")
     local ok, columns = pcall(conn.exec, conn,
-        "SELECT p_location, p_percentFinished, p_lastAccess, p_readState FROM Entries " ..
+        "SELECT p_location, p_percentFinished, p_lastAccess, p_readState, p_thumbnail FROM Entries " ..
         "WHERE p_type = 'Entry:Item' AND p_location IS NOT NULL;")
     conn:close()
     if not ok then error(columns) end
@@ -50,6 +50,7 @@ local function load()
             percent = (tonumber(columns[2][i]) or 0) / 100,
             last_access = tonumber(columns[3][i]) or 0,
             read = tonumber(columns[4][i]) == READ_STATE_READ,
+            thumbnail = columns[5][i] ~= "" and columns[5][i] or nil,
         }
         by_path[path] = entry
         local name, key = stem(path)
@@ -77,7 +78,8 @@ local function catalog()
     return cache
 end
 
--- { percent = 0..1, last_access = epoch seconds, read = bool } for a book, or nil.
+-- { percent = 0..1, last_access = epoch seconds, read = bool, thumbnail = the picture the Kindle's
+-- library shows, if any } for a book, or nil.
 function AmazonLibrary.forPath(path)
     local c = catalog()
     if not c then return nil end

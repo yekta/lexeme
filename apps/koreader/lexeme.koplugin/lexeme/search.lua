@@ -267,7 +267,7 @@ function Search:paintLibraryResults(bb, x, y, w, h)
         local cy = y + D.s(350)
         local cover = Books.cover(book, cover_w, cover_h)
         if cover then
-            bb:blitFrom(cover, cx, cy + cover_h - cover:getHeight(), 0, 0, cover:getWidth(), cover:getHeight())
+            D.picture(bb, cover, cx, cy + cover_h - cover:getHeight())
         else
             D.rect(bb, cx, cy, cover_w, cover_h, D.gray(204))
         end

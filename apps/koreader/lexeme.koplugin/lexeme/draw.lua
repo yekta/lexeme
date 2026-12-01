@@ -266,6 +266,14 @@ function D.kindleImage(bb, path, w, h, box_x, box_y, box_w, box_h)
     return true
 end
 
+-- Draws a picture, such as a book cover, whole at x, y. Dark mode inverts the whole screen, so the
+-- picture is inverted first and shows in its own colours, as KOReader's images do.
+function D.picture(bb, image, x, y)
+    local w, h = image:getWidth(), image:getHeight()
+    bb:blitFrom(image, x, y, 0, 0, w, h)
+    if Device.screen.night_mode then bb:invertRect(x, y, w, h) end
+end
+
 -- Draws an image scaled to fit w x h, aligned to the bottom centre of that box.
 -- Returns the rectangle it covered.
 function D.image(bb, image, x, y, w, h)
@@ -274,7 +282,7 @@ function D.image(bb, image, x, y, w, h)
     local dw, dh = math.floor(iw * k + 0.5), math.floor(ih * k + 0.5)
     local scaled = RenderImage:scaleBlitBuffer(image, dw, dh, false)
     local dx, dy = x + math.floor((w - dw) / 2), y + h - dh
-    bb:blitFrom(scaled, dx, dy, 0, 0, dw, dh)
+    D.picture(bb, scaled, dx, dy)
     scaled:free()
     return dx, dy, dw, dh
 end

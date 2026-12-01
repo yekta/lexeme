@@ -408,7 +408,7 @@ function Shell:paintCover(area, ox, oy, book, cx, cy, cw, ch, with_menu, marked)
     if cover then
         dw, dh = cover:getWidth(), cover:getHeight()
         dx, dy = cx + math.floor((cw - dw) / 2), cy + ch - dh
-        area:blitFrom(cover, dx - ox, dy - oy, 0, 0, dw, dh)
+        D.picture(area, cover, dx - ox, dy - oy)
     else
         -- The Kindle's cover for a book without one: 2:3, a white band with a
         -- book icon, then the title and author on grey. Scaled from its
@@ -1000,8 +1000,7 @@ function Shell:paintTabs(bb, x, y, w, h)
             D.rect(bb, mx - D.s(2), my - D.s(2), mw + D.s(4), mh + D.s(4), D.WHITE)
             local cover = Books.cover(book, mw, mh)
             if cover then
-                bb:blitFrom(cover, mx + math.floor((mw - cover:getWidth()) / 2), my + mh - cover:getHeight(),
-                    0, 0, cover:getWidth(), cover:getHeight())
+                D.picture(bb, cover, mx + math.floor((mw - cover:getWidth()) / 2), my + mh - cover:getHeight())
             end
             D.border(bb, mx - D.s(2), my - D.s(2), mw + D.s(4), mh + D.s(4), D.s(2))
             self:pressable(mx, my, mw, mh + D.s(40), function() self.open_book(book.path) end,

@@ -74,14 +74,41 @@ function Progress.duration(seconds)
     return table.concat(parts, " ")
 end
 
+-- Whether time left comes from the reader's speed in the book, in locations, as About this book gives it,
+-- rather than from KOReader's average time per page.
+function Progress.timeLeftBySpeed()
+    return G_reader_settings:nilOrTrue("lexeme_time_left_by_speed")
+end
+
+function Progress.toggleTimeLeftBySpeed()
+    G_reader_settings:flipNilOrTrue("lexeme_time_left_by_speed")
+end
+
+-- Seconds to read from the page to the start of the chapter on `next_chapter` (nil: to the end of the book) at
+-- the reader's speed, when time left goes by it and there's a speed and location to go by.
+local function secondsBySpeed(ui, next_chapter)
+    if not ui.rolling or not Progress.timeLeftBySpeed() then return end
+    local per_hour = require("lexeme/book_stats").openSpeed(ui)
+    if not per_hour then return end
+    local Locations = require("lexeme/locations")
+    local location, stop = Locations.current(ui)
+    if next_chapter then stop = Locations.ahead(ui, ui.document:getPageXPointer(next_chapter)) end
+    if not location or not stop then return end
+    return math.max(0, stop - location) / per_hour * 3600
+end
+
 function Progress.chapterTimeLeft(ui)
     local page = Progress.page(ui)
+    local seconds = secondsBySpeed(ui, ui.toc:getNextChapter(page))
+    if seconds then return Progress.duration(seconds) end
     -- In screen pages: with a page map (Kindle locations, print pages) KOReader counts its entries.
     local left = ui.toc:getChapterPagesLeft(page, true) or (Progress.pageCount(ui) - page)
     return Progress.duration(left * pageSeconds(ui))
 end
 
 function Progress.bookTimeLeft(ui)
+    local seconds = secondsBySpeed(ui)
+    if seconds then return Progress.duration(seconds) end
     return Progress.duration((Progress.pageCount(ui) - Progress.page(ui)) * pageSeconds(ui))
 end
 

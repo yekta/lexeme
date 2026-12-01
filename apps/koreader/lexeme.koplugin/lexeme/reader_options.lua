@@ -1,5 +1,6 @@
 -- The options both Settings > Reading options and the Aa panel's More tab show, worded alike.
 local Footer = require("lexeme/footer")
+local Progress = require("lexeme/progress")
 local Refresh = require("lexeme/refresh")
 
 local ReaderOptions = {}
@@ -19,6 +20,16 @@ function ReaderOptions.rows(changed, progress_page)
             subtitle = "Show your page, location or time left as you read.",
             value = progressLabel(),
             page = progress_page,
+        },
+        {
+            title = "Time left at your reading speed",
+            subtitle = "Work out time left from your reading speed in the book, as About this book does. Off, "
+                .. "from KOReader's average time per page.",
+            toggle = Progress.timeLeftBySpeed(),
+            tap = function()
+                Progress.toggleTimeLeftBySpeed()
+                changed()
+            end,
         },
         {
             title = "Show clock while reading",

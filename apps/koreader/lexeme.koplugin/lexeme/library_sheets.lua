@@ -177,7 +177,7 @@ function M.BookSheet:renderContent(bb, x, top, w)
     local cover = Books.cover(book, cover_w, cover_h)
     if cover then
         local dx = cover_x + math.floor((cover_w - cover:getWidth()) / 2)
-        bb:blitFrom(cover, dx, cover_y, 0, 0, cover:getWidth(), cover:getHeight())
+        D.picture(bb, cover, dx, cover_y)
         D.border(bb, dx, cover_y, cover:getWidth(), cover:getHeight(), D.s(2), D.gray(102))
     else
         D.rect(bb, cover_x, cover_y, cover_w, cover_h, D.gray(204))

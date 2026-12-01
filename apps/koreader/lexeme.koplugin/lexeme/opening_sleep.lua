@@ -41,7 +41,10 @@ function LockScreen:paintTo(bb)
     local w, h = self.dimen.w, self.dimen.h
     bb:paintRect(0, 0, w, h, Blitbuffer.COLOR_WHITE)
     local iw, ih = self.image:getWidth(), self.image:getHeight()
-    bb:alphablitFrom(self.image, math.floor((w - iw) / 2), math.floor((h - ih) / 2), 0, 0, iw, ih)
+    local x, y = math.floor((w - iw) / 2), math.floor((h - ih) / 2)
+    bb:alphablitFrom(self.image, x, y, 0, 0, iw, ih)
+    -- In its own colours in dark mode, as KOReader's lock screen shows it.
+    if Device.screen.night_mode then bb:invertRect(x, y, iw, ih) end
 end
 
 function LockScreen:onCloseWidget()

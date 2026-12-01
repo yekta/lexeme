@@ -2,6 +2,7 @@
 local Blitbuffer = require("ffi/blitbuffer")
 local BookList = require("ui/widget/booklist")
 local Device = require("device")
+local DocSettings = require("docsettings")
 local DocumentRegistry = require("document/documentregistry")
 local ReadHistory = require("readhistory")
 local RenderImage = require("ui/renderimage")
@@ -376,7 +377,36 @@ local function dropOldCovers()
     end
 end
 
--- Returns the cover scaled to fit w x h, or nil when there is none (yet).
+--[[
+The picture Amazon's library shows for a book from the Kindle store, while it's a whole cover. Many are
+better copies than the cover inside the book: Woolf's ran from 45 to 205 in grey, so its blacks and
+whites came out as greys, where Amazon's runs from 5 to 245. Some are 60 x 40 stand-ins, or another
+edition's cover too small to fill a cover's place, and the book's own cover is drawn instead.
+]]
+local MIN_THUMBNAIL_H = 400
+
+local function amazonThumbnail(path)
+    local entry = AmazonLibrary.forPath(path)
+    local file = entry and entry.thumbnail
+    if not file or lfs.attributes(file, "mode") ~= "file" then return nil end
+    local ok, image = pcall(RenderImage.renderImageFile, RenderImage, file, false)
+    if not ok or not image then return nil end
+    local w, h = image:getWidth(), image:getHeight()
+    if h < MIN_THUMBNAIL_H or h <= w then
+        image:free()
+        return nil
+    end
+    if image:getType() ~= Blitbuffer.TYPE_BB8 then
+        local grey = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
+        grey:blitFrom(image, 0, 0, 0, 0, w, h)
+        image:free()
+        image = grey
+    end
+    return image
+end
+
+-- Returns the cover scaled to fit w x h, or nil when there is none (yet): a cover set in KOReader,
+-- else Amazon's picture of a store book, else the cover inside the book.
 -- `contain`: the cover fitted whole into w x h, as the Kindle's library grid shows them, rather than a
 -- taller book-shaped one trimmed to the box.
 function Books.cover(book, w, h, contain)
@@ -384,13 +414,17 @@ function Books.cover(book, w, h, contain)
     cover_paint[key] = paint
     local cached = cover_cache[key]
     if cached ~= nil then return cached or nil end
-    local manager = infoManager()
-    local meta = manager and manager:getBookInfo(book.path, true)
-    if not meta or not meta.cover_bb then
-        if meta then cover_cache[key] = false end
-        return nil
+    local image = not DocSettings:findCustomCoverFile(book.path) and amazonThumbnail(book.path) or nil
+    if not image then
+        local manager = infoManager()
+        local meta = manager and manager:getBookInfo(book.path, true)
+        if not meta or not meta.cover_bb then
+            if meta then cover_cache[key] = false end
+            return nil
+        end
+        image = meta.cover_bb
     end
-    local cover = Books.fill(meta.cover_bb, w, h, contain)
+    local cover = Books.fill(image, w, h, contain)
     cover_cache[key] = cover
     cover_count = cover_count + 1
     dropOldCovers()

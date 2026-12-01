@@ -18,6 +18,9 @@ local BookStats = {}
 BookStats.STARTED_SECONDS = 15 * 60
 -- Less reading than this is too little to tell a speed from.
 local MIN_SPEED_SECONDS = 5 * 60
+-- Imported Amazon sessions time the same reading a third to a half slower than KOReader does page by page, so
+-- once a book has this much reading in KOReader, its speed comes from that reading alone.
+local OWN_SPEED_SECONDS = 20 * 60
 
 local function visitsOf(key)
     local path = DataStorage:getSettingsDir() .. "/statistics.sqlite3"
@@ -111,6 +114,60 @@ local function countedSessions(visits)
     return counted
 end
 
+-- What's known of where the pages read in the book at `path`, of `total` locations, lie, for Locations.ofPageRead.
+local function knownPlaces(path, settings, total)
+    return { file = path, total = total, pages = settings and settings:readSetting("lexeme_page_locations") }
+end
+
+local function newReading()
+    return { fractions = {}, locations = {}, placed_seconds = 0, located_seconds = 0 }
+end
+
+local function addVisit(reading, visit, start, stop)
+    local pages = visit.total_pages
+    reading.placed_seconds = reading.placed_seconds + visit.seconds
+    table.insert(reading.fractions, { (visit.from - 1) / pages, (visit.to - 1) / pages })
+    if start and stop then
+        reading.located_seconds = reading.located_seconds + visit.seconds
+        table.insert(reading.locations, { start, stop })
+    end
+end
+
+-- How far `reading` took the book in an hour, in locations and in pages of `pages`: a page read again adds
+-- time, not progress.
+local function speedOf(reading, pages)
+    local locations_per_hour, pages_per_hour
+    local located = covered(reading.locations)
+    if reading.located_seconds >= MIN_SPEED_SECONDS and located > 0 then
+        locations_per_hour = located / reading.located_seconds * 3600
+    end
+    local fraction = covered(reading.fractions)
+    if reading.placed_seconds >= MIN_SPEED_SECONDS and fraction > 0 and pages then
+        pages_per_hour = fraction * pages / reading.placed_seconds * 3600
+    end
+    return locations_per_hour, pages_per_hour
+end
+
+-- The speed of the reading in `sessions`: the reading done here once there's OWN_SPEED_SECONDS of it, else all.
+local function speedIn(sessions, known, pages)
+    local all, own = newReading(), newReading()
+    for _, session in ipairs(sessions) do
+        for _, visit in ipairs(session.visits) do
+            if visit.from then
+                local start, stop = Locations.ofPageRead(known, visit.from, visit.total_pages)
+                if start and visit.imported then stop = Locations.ofPageRead(known, visit.to, visit.total_pages) end
+                addVisit(all, visit, start, stop)
+                if not visit.imported then addVisit(own, visit, start, stop) end
+            end
+        end
+    end
+    local all_locations, all_pages = speedOf(all, pages)
+    local own_locations, own_pages = speedOf(own, pages)
+    local own_located = own.located_seconds >= OWN_SPEED_SECONDS
+    return own_located and own_locations or all_locations,
+        own.placed_seconds >= OWN_SPEED_SECONDS and own_pages or all_pages
+end
+
 -- The day KOReader marked the book read, or else when Amazon's reader finished it.
 local function finishedAt(summary, amazon_finished_at)
     local y, m, d = tostring(summary.modified or ""):match("^(%d+)-(%d+)-(%d+)")
@@ -176,9 +233,7 @@ function BookStats.of(book, ui)
         stats.last_read = math.max(stats.last_read or 0, visit.start + visit.seconds)
     end
 
-    local known = { file = path, total = stats.locations,
-        pages = settings and settings:readSetting("lexeme_page_locations") }
-    local days, fractions, locations, placed_seconds, located_seconds = {}, {}, {}, 0, 0
+    local days = {}
     placeVisits(visits)
     local sessions = countedSessions(visits)
     stats.sessions = #sessions
@@ -191,28 +246,10 @@ function BookStats.of(book, ui)
                 days[day] = true
                 stats.days = stats.days + 1
             end
-            if visit.from then
-                local pages = visit.total_pages
-                placed_seconds = placed_seconds + visit.seconds
-                table.insert(fractions, { (visit.from - 1) / pages, (visit.to - 1) / pages })
-                local start, stop = Locations.ofPageRead(known, visit.from, pages)
-                if start and visit.imported then stop = Locations.ofPageRead(known, visit.to, pages) end
-                if start and stop then
-                    located_seconds = located_seconds + visit.seconds
-                    table.insert(locations, { start, stop })
-                end
-            end
         end
     end
-    -- How far the reading took the book in an hour: a page read again adds time, not progress.
-    local located = covered(locations)
-    if located_seconds >= MIN_SPEED_SECONDS and located > 0 then
-        stats.locations_per_hour = located / located_seconds * 3600
-    end
-    local fraction = covered(fractions)
-    if placed_seconds >= MIN_SPEED_SECONDS and fraction > 0 and stats.pages then
-        stats.pages_per_hour = fraction * stats.pages / placed_seconds * 3600
-    end
+    stats.locations_per_hour, stats.pages_per_hour = speedIn(sessions, knownPlaces(path, settings, stats.locations),
+        stats.pages)
 
     if stats.status ~= "complete" then
         if stats.locations_per_hour and stats.location and stats.locations then
@@ -222,6 +259,49 @@ function BookStats.of(book, ui)
         end
     end
     return stats
+end
+
+-- The open book's speed, by document: worked out as the book opens, then again a moment after KOReader's
+-- statistics save the pages read since (every 50 page turns, and at sleep), off the page turn's way.
+local open_speeds = setmetatable({}, { __mode = "k" })
+local REFRESH_DELAY_SECONDS = 1
+
+local function speedNow(ui)
+    local path, settings = ui.document.file, ui.doc_settings
+    local visits = visitsOf(Reading.bookKey(path, settings))
+    placeVisits(visits)
+    local total = select(2, Locations.current(ui))
+    return speedIn(countedSessions(visits), knownPlaces(path, settings, total)) or false
+end
+
+local function refreshOnSave(ui)
+    local statistics = ui.statistics
+    if not statistics or statistics.lexeme_refreshes_speed then return end
+    statistics.lexeme_refreshes_speed = true
+    local insertDB = statistics.insertDB
+    statistics.insertDB = function(this, ...)
+        insertDB(this, ...)
+        local document = ui.document
+        local kept = document and open_speeds[document]
+        if not kept or kept.refreshing then return end
+        kept.refreshing = true
+        require("ui/uimanager"):scheduleIn(REFRESH_DELAY_SECONDS, function()
+            if ui.document ~= document then return end
+            local ok, per_hour = pcall(speedNow, ui)
+            open_speeds[document] = { per_hour = ok and per_hour or kept.per_hour }
+        end)
+    end
+end
+
+-- The reader's speed in the book open in `ui`, in locations an hour; nil while there's too little reading.
+function BookStats.openSpeed(ui)
+    local document = ui.document
+    if not open_speeds[document] then
+        refreshOnSave(ui)
+        local ok, per_hour = pcall(speedNow, ui)
+        open_speeds[document] = { per_hour = ok and per_hour }
+    end
+    return open_speeds[document].per_hour or nil
 end
 
 return BookStats

@@ -456,6 +456,17 @@ function Locations.at(ui, xpointer)
     return locationOf(book(ui), ui.document, xpointer)
 end
 
+-- The location at a place past the page, such as the next chapter's start: measured without moving where the
+-- next page turn measures on from.
+function Locations.ahead(ui, xpointer)
+    if not ui.rolling or type(xpointer) ~= "string" then return end
+    local entry = book(ui)
+    local measured_at, measured = entry.measured_at, entry.measured
+    local location = locationOf(entry, ui.document, xpointer)
+    entry.measured_at, entry.measured = measured_at, measured
+    return location
+end
+
 -- A highlight's or bookmark's location, as recorded or worked out now.
 function Locations.ofAnnotation(ui, item)
     if item.lexeme_location then return item.lexeme_location end

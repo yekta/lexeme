@@ -109,7 +109,23 @@ local Lexeme = WidgetContainer:extend{
     name = "lexeme",
 }
 
+-- KOReader takes the screen over as the Kindle's reader left it, and inverts it in hardware only to
+-- match its own dark mode, never back: started in light mode after the Kindle's dark mode, it showed
+-- everything dark and the covers, drawn for light mode, inverted. It goes back to the Kindle's own
+-- setting when KOReader quits.
+local screen_checked = false
+local function matchScreenToDarkMode()
+    if screen_checked then return end
+    screen_checked = true
+    local Device = require("device")
+    local screen = Device.screen
+    if Device:canHWInvert() and not screen.night_mode and screen:getHWNightmode() then
+        screen:setHWNightmode(false)
+    end
+end
+
 function Lexeme:init()
+    matchScreenToDarkMode()
     require("lexeme/devrestart").watch()
     require("lexeme/memory").install()
     require("lexeme/powerevents").install()

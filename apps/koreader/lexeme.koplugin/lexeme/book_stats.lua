@@ -23,13 +23,17 @@ local function visitsOf(key)
     local path = DataStorage:getSettingsDir() .. "/statistics.sqlite3"
     if not key or lfs.attributes(path, "mode") ~= "file" then return {} end
     local conn = require("lua-ljsqlite3/init").open(path, "ro")
-    local ok, columns = pcall(conn.exec, conn, string.format([[
-        SELECT p.start_time, p.duration, p.page, p.total_pages
+    local quoted = key:gsub("'", "''")
+    -- Each visit, and whether it's a session imported from Amazon's reader, which stands at the page it began on.
+    local query = [[SELECT p.start_time, p.duration, p.page, p.total_pages, %s
         FROM page_stat_data p JOIN book b ON b.id = p.id_book
-        WHERE b.md5 = '%s' ORDER BY p.start_time, p.rowid;]], key:gsub("'", "''")))
+        WHERE b.md5 = '%s' ORDER BY p.start_time, p.rowid;]]
+    local ok, columns = pcall(conn.exec, conn, string.format(query, [[EXISTS (SELECT 1 FROM lexeme_amazon_page a
+        WHERE a.id_book = p.id_book AND a.page = p.page AND a.start_time = p.start_time)]], quoted))
+    if not ok then ok, columns = pcall(conn.exec, conn, string.format(query, "0", quoted)) end
     -- Amazon's finishing date, for a book finished in its reader (lexeme/amazon_history).
     local _, finished = pcall(conn.rowexec, conn, string.format([[SELECT max(a.finished_at) FROM lexeme_amazon_book a
-        JOIN book b ON b.id = a.id_book WHERE b.md5 = '%s';]], key:gsub("'", "''")))
+        JOIN book b ON b.id = a.id_book WHERE b.md5 = '%s';]], quoted))
     conn:close()
     local visits = {}
     visits.finished_at = tonumber(finished)
@@ -40,9 +44,45 @@ local function visitsOf(key)
             seconds = tonumber(columns[2][i]) or 0,
             page = tonumber(columns[3][i]) or 0,
             total_pages = tonumber(columns[4][i]) or 0,
+            imported = tonumber(columns[5][i]) == 1,
         }
     end
     return visits
+end
+
+--[[
+Where each visit's reading lies in the book, as `from` and `to` pages of its layout: the page itself, or for
+an imported session, up to the page the next one began on (the last one's end isn't known).
+]]
+local function placeVisits(visits)
+    local next_imported = {}
+    for i = #visits, 1, -1 do
+        local visit = visits[i]
+        if visit.page >= 1 and visit.total_pages >= 1 then
+            if not visit.imported then
+                visit.from, visit.to = visit.page, visit.page + 1
+            else
+                local after = next_imported[visit.total_pages]
+                if after and after.page >= visit.page then visit.from, visit.to = visit.page, after.page end
+                next_imported[visit.total_pages] = visit
+            end
+        end
+    end
+end
+
+-- The length of the union of `spans` ({ from, to } each).
+local function covered(spans)
+    table.sort(spans, function(a, b) return a[1] < b[1] end)
+    local total, from, to = 0, nil, nil
+    for _, span in ipairs(spans) do
+        if not to or span[1] > to then
+            if to then total = total + to - from end
+            from, to = span[1], span[2]
+        elseif span[2] > to then
+            to = span[2]
+        end
+    end
+    return to and total + to - from or total
 end
 
 -- Visits with no pause over Streak.SESSION_GAP_SECONDS between them are one session.
@@ -138,7 +178,8 @@ function BookStats.of(book, ui)
 
     local known = { file = path, total = stats.locations,
         pages = settings and settings:readSetting("lexeme_page_locations") }
-    local days, located_seconds, located, paged_seconds, paged = {}, 0, 0, 0, 0
+    local days, fractions, locations, placed_seconds, located_seconds = {}, {}, {}, 0, 0
+    placeVisits(visits)
     local sessions = countedSessions(visits)
     stats.sessions = #sessions
     for _, session in ipairs(sessions) do
@@ -150,17 +191,28 @@ function BookStats.of(book, ui)
                 days[day] = true
                 stats.days = stats.days + 1
             end
-            if visit.page >= 1 and visit.total_pages >= 1 then
-                paged, paged_seconds = paged + 1, paged_seconds + visit.seconds
-                local from, to = Locations.ofPageRead(known, visit.page, visit.total_pages)
-                if from and to then located, located_seconds = located + to - from, located_seconds + visit.seconds end
+            if visit.from then
+                local pages = visit.total_pages
+                placed_seconds = placed_seconds + visit.seconds
+                table.insert(fractions, { (visit.from - 1) / pages, (visit.to - 1) / pages })
+                local start, stop = Locations.ofPageRead(known, visit.from, pages)
+                if start and visit.imported then stop = Locations.ofPageRead(known, visit.to, pages) end
+                if start and stop then
+                    located_seconds = located_seconds + visit.seconds
+                    table.insert(locations, { start, stop })
+                end
             end
         end
     end
+    -- How far the reading took the book in an hour: a page read again adds time, not progress.
+    local located = covered(locations)
     if located_seconds >= MIN_SPEED_SECONDS and located > 0 then
         stats.locations_per_hour = located / located_seconds * 3600
     end
-    if paged_seconds >= MIN_SPEED_SECONDS then stats.pages_per_hour = paged / paged_seconds * 3600 end
+    local fraction = covered(fractions)
+    if placed_seconds >= MIN_SPEED_SECONDS and fraction > 0 and stats.pages then
+        stats.pages_per_hour = fraction * stats.pages / placed_seconds * 3600
+    end
 
     if stats.status ~= "complete" then
         if stats.locations_per_hour and stats.location and stats.locations then

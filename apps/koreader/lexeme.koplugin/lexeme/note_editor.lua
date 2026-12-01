@@ -21,6 +21,7 @@ local NoteEditor = View:extend{
     -- The highlight was made for this note, and goes if the note does.
     created = false,
     background = false,
+    swallows_gestures = true,
 }
 
 local CARD = { x = 119, y = 54, w = 998, h = 686, border = 4, bar = 14 }

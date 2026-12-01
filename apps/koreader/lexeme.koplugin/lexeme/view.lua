@@ -22,7 +22,14 @@ local View = InputContainer:extend{
     -- `modal`: KOReader stacks modal windows above anything shown later.)
     takes_all_taps = true,
     background = D.WHITE,
+    -- A view with the keyboard: two thumbs typing put fingers down together, which KOReader reads as
+    -- two-finger gestures (pinch, two-finger tap, ...). Those stop here rather than reach the page.
+    swallows_gestures = false,
 }
+
+local TWO_FINGER_GESTURES = { "double_tap", "two_finger_tap", "two_finger_swipe", "two_finger_pan",
+    "two_finger_pan_release", "two_finger_hold", "two_finger_hold_pan", "pinch", "spread", "rotate",
+    "inward_pan", "outward_pan", "multiswipe" }
 
 function View:init()
     local full = Geom:new{ x = 0, y = 0, w = Screen:getWidth(), h = Screen:getHeight() }
@@ -43,6 +50,16 @@ function View:init()
         LexemeHoldPan = { GestureRange:new{ ges = "hold_pan", range = range } },
         LexemeHoldRelease = { GestureRange:new{ ges = "hold_release", range = range } },
     }
+    if self.swallows_gestures then
+        for _, ges in ipairs(TWO_FINGER_GESTURES) do
+            self.ges_events.LexemeSwallow = self.ges_events.LexemeSwallow or {}
+            table.insert(self.ges_events.LexemeSwallow, GestureRange:new{ ges = ges, range = range })
+        end
+    end
+end
+
+function View:onLexemeSwallow()
+    return true
 end
 
 function View:paintTo(bb)
@@ -81,6 +98,19 @@ function View:pressable(x, y, w, h, on_tap, pressed)
         x = pressed.x or x, y = pressed.y or y, w = pressed.w or w, h = pressed.h or h,
         radius = pressed.radius, outline = pressed.outline, paint = pressed.paint,
     }
+end
+
+-- A keyboard key: it acts as the finger goes down. Typing fast with two thumbs puts the next finger
+-- down before the last one lifts, and KOReader makes a tap of neither then, only a touch of each.
+function View:key(x, y, w, h, on_press, pressed)
+    self:pressable(x, y, w, h, on_press, pressed)
+    self.hits[#self.hits].on_touch = true
+end
+
+-- A key that, held down, goes on acting until the finger lifts, as the Kindle's delete key does.
+function View:repeatingKey(x, y, w, h, on_press, pressed)
+    self:key(x, y, w, h, on_press, pressed)
+    self.hits[#self.hits].repeats = true
 end
 
 -- A pressable that, held down, repeats `on_tap` until the finger lifts or slides off it, as the
@@ -159,10 +189,17 @@ function View:releaseTouch()
 end
 
 function View:onLexemeTouch(_, ges)
-    -- A new touch: whatever was held has been let go.
+    -- A new touch: whatever was held has been let go, and a touch that made no tap (another finger
+    -- came down first) is drawn plain again.
     self:stopRepeat()
-    self.touched = nil
+    self:releaseTouch()
     local target = self:findHit(ges.pos)
+    if target and target.on_touch and target.tap then
+        self:pressNow(target.pressed)
+        self:linger(target.pressed)
+        target.tap()
+        return true
+    end
     if target and target.tap and target.pressed then
         self:pressNow(target.pressed)
         self.touched = target.pressed
@@ -215,6 +252,8 @@ function View:onLexemeTap(_, ges)
     self:stopRepeat()
     self.last_tap = ges.pos
     local target = self:findHit(ges.pos)
+    -- A key did its work when the finger went down.
+    if target and target.on_touch then return true end
     local touched = self.touched
     self.touched = nil
     if target and target.tap then

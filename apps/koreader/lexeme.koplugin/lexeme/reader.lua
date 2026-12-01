@@ -102,6 +102,7 @@ function Reader.install(ui)
         return draw_highlight_rect(view, bb, x, y, rect, drawer, color, draw_note_mark)
     end
     HighlightPositions.install(ui)
+    require("lexeme/note_marks").install(ui)
     if ui.rolling then
         local get_text = ui.document.getTextFromPositions
         ui.document.getTextFromPositions = function(document, pos0, pos1)

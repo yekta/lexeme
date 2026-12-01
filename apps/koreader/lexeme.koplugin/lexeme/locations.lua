@@ -543,13 +543,16 @@ local PAGES_FILE = "lexeme_page_locations.tsv"
 -- An open book's pages located, by document, once its file has been read.
 local pages_located = setmetatable({}, { __mode = "k" })
 
-local function readPagesFile(file, into)
+-- Only a layout's last page runs to the end of the book (`total`, the location count): a line saying another
+-- does was saved when the next page's start couldn't be measured, and is left out.
+local function readPagesFile(file, into, total)
     into = into or {}
     local f = io.open(besideSettings(file, PAGES_FILE), "rb")
     if not f then return into end
     for line in f:lines() do
         local layout, page, start, stop = line:match("^(%d+)\t(%d+)\t(%d+)\t(%d+)")
-        if layout then
+        local wrong = layout and total and tonumber(page) < tonumber(layout) and tonumber(stop) > total
+        if layout and not wrong then
             into[layout] = into[layout] or {}
             into[layout][tonumber(page)] = { tonumber(start), tonumber(stop) }
         end
@@ -618,7 +621,7 @@ local function saveLocated(file, settings, annotations, found, total, located)
         local location = found[annotationXPointer(item) or ""]
         if not item.lexeme_location and location then item.lexeme_location = location end
     end
-    located = located or readPagesFile(file)
+    located = located or readPagesFile(file, nil, total)
     local lines = {}
     local function add(layout, page, start, stop)
         local known = located[layout] and located[layout][page]
@@ -640,7 +643,9 @@ local function saveLocated(file, settings, annotations, found, total, located)
     for layout, pages in pairs(settings:readSetting(PAGE_XPOINTERS) or {}) do
         for page, xpointers in pairs(pages) do
             local start = found[xpointers[1]]
-            local stop = xpointers[2] and found[xpointers[2]] or (total and total + 1)
+            -- The last page runs to the end; another page whose next one wasn't measured is left out.
+            local stop
+            if xpointers[2] then stop = found[xpointers[2]] else stop = total and total + 1 end
             if start and stop then add(layout, page, start, math.max(stop, start + 1)) end
         end
     end
@@ -661,13 +666,13 @@ function Locations.record(ui)
     if not ui.rolling or not ui.annotation or not ui.document then return end
     local settings, document = ui.doc_settings, ui.document
     local annotations = ui.annotation.annotations or {}
+    local entry = book(ui)
     local located = pages_located[document]
     if not located then
-        located = readPagesFile(document.file)
+        located = readPagesFile(document.file, nil, entry.total)
         pages_located[document] = located
     end
     local xpointers = unlocated(settings, annotations, located)
-    local entry = book(ui)
     if #xpointers > 0 or settings:readSetting("lexeme_locations") ~= entry.total
             or settings:readSetting(PAGE_XPOINTERS) or settings:readSetting(PAGE_LOCATIONS) then
         saveLocated(document.file, settings, annotations, locate(entry, document, xpointers), entry.total, located)
@@ -750,7 +755,7 @@ end
 function Locations.ofPageRead(known, page, total_pages)
     if known.file and not known.pages_read then
         known.pages_read = true
-        known.pages = readPagesFile(known.file, type(known.pages) == "table" and known.pages or nil)
+        known.pages = readPagesFile(known.file, type(known.pages) == "table" and known.pages or nil, known.total)
     end
     local layout = known.pages and known.pages[tostring(total_pages)]
     local exact = layout and layout[page]

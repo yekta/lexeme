@@ -16,6 +16,7 @@ local Search = View:extend{
     mode = "library",
     shell = nil, -- library mode
     ui = nil, -- book mode
+    swallows_gestures = true,
 }
 
 local MAX_HISTORY = 8

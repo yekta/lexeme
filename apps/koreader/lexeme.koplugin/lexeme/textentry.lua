@@ -10,6 +10,7 @@ local TextEntry = View:extend{
     title = nil,
     secret = false,
     on_done = nil,
+    swallows_gestures = true,
 }
 
 function TextEntry:init()

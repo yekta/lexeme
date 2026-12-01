@@ -102,7 +102,7 @@ function Keyboard:paint(view, bb, x, w)
             if self.shift and not self.symbols then char = char:upper() end
             local cx = x + D.s(row.x0 + (i - 1) * PITCH)
             D.textCenter(bb, cx, cy + D.s(14), face, char)
-            view:pressable(cx - D.s(PITCH / 2), cy - D.s(57), D.s(PITCH), D.s(114), function()
+            view:key(cx - D.s(PITCH / 2), cy - D.s(57), D.s(PITCH), D.s(114), function()
                 self.on_input(char)
                 if self.shift then
                     self.shift = false
@@ -116,31 +116,31 @@ function Keyboard:paint(view, bb, x, w)
     if not self.symbols then
         local shift = key(3, 46, 165)
         Keyboard.paintKeyImage(bb, self.shift and SHIFT_ON or SHIFT, shift)
-        view:pressable(x, cy3 - D.s(57), D.s(200), D.s(114), function()
+        view:key(x, cy3 - D.s(57), D.s(200), D.s(114), function()
             self.shift = not self.shift
             view:refresh()
         end, shift)
     end
     local delete = key(3, 1052, 166)
     Keyboard.paintKeyImage(bb, Keyboard.DELETE, delete)
-    view:repeatable(x + D.s(1050), cy3 - D.s(57), w - D.s(1050), D.s(114), function() self.on_backspace() end,
+    view:repeatingKey(x + D.s(1050), cy3 - D.s(57), w - D.s(1050), D.s(114), function() self.on_backspace() end,
         delete)
 
     D.textCenter(bb, x + D.s(129), cy4 + D.s(14), D.face("regular", 40), self.symbols and "ABC" or "123")
-    view:pressable(x, cy4 - D.s(57), D.s(200), D.s(114), function()
+    view:key(x, cy4 - D.s(57), D.s(200), D.s(114), function()
         self.symbols = not self.symbols
         view:refresh()
     end, key(4, 46, 165))
     D.border(bb, x + D.s(223), cy4 - D.s(24), D.s(698), D.s(49), D.s(2))
     D.textCenter(bb, x + D.s(572), cy4 + D.s(9), D.face("bold", 22), "SPACE")
-    view:pressable(x + D.s(210), cy4 - D.s(57), D.s(724), D.s(114), function() self.on_input(" ") end,
+    view:key(x + D.s(210), cy4 - D.s(57), D.s(724), D.s(114), function() self.on_input(" ") end,
         { x = x + D.s(221), y = ry(1595), w = D.s(702), h = D.s(52), outline = D.s(KEY_OUTLINE) })
     D.textCenter(bb, x + D.s(985), cy4 + D.s(14), face, ".")
-    view:pressable(x + D.s(934), cy4 - D.s(57), D.s(110), D.s(114), function() self.on_input(".") end,
+    view:key(x + D.s(934), cy4 - D.s(57), D.s(110), D.s(114), function() self.on_input(".") end,
         key(4, 933, 106))
     local enter = key(4, 1052, 166)
     Keyboard.paintKeyImage(bb, Keyboard.RETURN, enter)
-    view:pressable(x + D.s(1050), cy4 - D.s(57), w - D.s(1050), D.s(114), function() self.on_enter() end,
+    view:key(x + D.s(1050), cy4 - D.s(57), w - D.s(1050), D.s(114), function() self.on_enter() end,
         enter)
 end
 
@@ -166,7 +166,7 @@ function Keyboard:paintPW5(view, bb, x, w)
             if self.shift and not self.symbols then char = char:upper() end
             local cx = x + g.x0 + (i - 1) * g.pitch
             D.textCenter(bb, cx, g.baseline, face, char)
-            view:pressable(math.floor(cx - g.pitch / 2), g.box_top - 6, math.floor(g.pitch), 114, function()
+            view:key(math.floor(cx - g.pitch / 2), g.box_top - 6, math.floor(g.pitch), 114, function()
                 self.on_input(char)
                 if self.shift then
                     self.shift = false
@@ -182,30 +182,30 @@ function Keyboard:paintPW5(view, bb, x, w)
     if not self.symbols then
         local shift = centred(PW5.shift, 60, 60)
         Keyboard.paintKeyImage(bb, self.shift and SHIFT_ON or SHIFT, shift)
-        view:pressable(x, PW5.rows[3].box_top - 6, 200, 114, function()
+        view:key(x, PW5.rows[3].box_top - 6, 200, 114, function()
             self.shift = not self.shift
             view:refresh()
         end, box(PW5.shift[1], 3, 165))
     end
     Keyboard.paintKeyImage(bb, Keyboard.DELETE, centred(PW5.delete, 70, 40))
-    view:repeatable(x + w - 186, PW5.rows[3].box_top - 6, 186, 114, function() self.on_backspace() end,
+    view:repeatingKey(x + w - 186, PW5.rows[3].box_top - 6, 186, 114, function() self.on_backspace() end,
         box(PW5.delete[1], 3, 165))
 
     D.textCenter(bb, x + PW5.symbols_label, PW5.rows[4].baseline, face, self.symbols and "ABC" or "123")
-    view:pressable(x, PW5.rows[4].box_top - 6, 200, 114, function()
+    view:key(x, PW5.rows[4].box_top - 6, 200, 114, function()
         self.symbols = not self.symbols
         view:refresh()
     end, box(PW5.symbols_label, 4, 165))
     local sp = PW5.space
     D.border(bb, x + sp.x, sp.y, sp.w, sp.h, 1)
     D.textCenter(bb, x + sp.label_x, sp.label_baseline, D.faceAt("bold", 24), "SPACE")
-    view:pressable(x + sp.x - 10, PW5.rows[4].box_top - 6, sp.w + 20, 114, function() self.on_input(" ") end,
+    view:key(x + sp.x - 10, PW5.rows[4].box_top - 6, sp.w + 20, 114, function() self.on_input(" ") end,
         { x = x + sp.x - 2, y = sp.y - 2, w = sp.w + 4, h = sp.h + 4, outline = 4 })
     D.textCenter(bb, x + PW5.dot, PW5.rows[4].baseline, face, ".")
-    view:pressable(x + PW5.dot - 55, PW5.rows[4].box_top - 6, 110, 114, function() self.on_input(".") end,
+    view:key(x + PW5.dot - 55, PW5.rows[4].box_top - 6, 110, 114, function() self.on_input(".") end,
         box(PW5.dot, 4))
     Keyboard.paintKeyImage(bb, Keyboard.RETURN, centred(PW5.enter, 60, 50))
-    view:pressable(x + w - 186, PW5.rows[4].box_top - 6, 186, 114, function() self.on_enter() end,
+    view:key(x + w - 186, PW5.rows[4].box_top - 6, 186, 114, function() self.on_enter() end,
         box(PW5.enter[1], 4, 165))
 end
 

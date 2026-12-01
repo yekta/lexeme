@@ -320,8 +320,8 @@ end
 function UI.entriesWidget(entry, results, w, h, size)
     local dict = results[1].dict
     local html = HtmlBoxWidget:new{ dimen = Geom:new{ w = w, h = h } }
-    html:setContent(Definition.entries(entry.word, results, dict), (results[1].css or "") .. Definition.CSS,
-        size, false, nil, results[1].dictionary_resource_directory)
+    html:setContent(Definition.entries(entry.word, results, dict), Definition.stylesheet(results[1].css), size,
+        false, nil, results[1].dictionary_resource_directory)
     return html
 end
 

@@ -65,9 +65,7 @@ function BookPage() {
                 {sessions.slice(0, RECENT_SESSIONS).map((session) => (
                   <SessionRow key={session.started_at} session={session} />
                 ))}
-                {sessions.length > RECENT_SESSIONS && (
-                  <SeeAllRow href={`/reading/${id}/sessions`} />
-                )}
+                <SeeAllRow href={`/reading/${id}/sessions`} />
               </div>
             ) : (
               <SectionEmpty icon={<ClockIcon />} title="No sessions yet" description="Time you spend reading on your Kindle shows up here." />
@@ -81,9 +79,7 @@ function BookPage() {
                 {highlights.slice(0, RECENT_HIGHLIGHTS).map((highlight) => (
                   <HighlightItem key={highlight.id} highlight={highlight} />
                 ))}
-                {highlights.length > RECENT_HIGHLIGHTS && (
-                  <SeeAllRow href={`/reading/${id}/highlights`} />
-                )}
+                <SeeAllRow href={`/reading/${id}/highlights`} />
               </div>
             ) : (
               <SectionEmpty icon={<HighlighterIcon />} title="No highlights yet" description="Passages you highlight on your Kindle show up here, with your notes." />
@@ -97,9 +93,7 @@ function BookPage() {
                 {words.slice(0, RECENT_WORDS).map((lookup) => (
                   <WordRow key={lookup.id} lookup={lookup} isCard={isCard(lookup)} />
                 ))}
-                {words.length > RECENT_WORDS && (
-                  <SeeAllRow href={`/reading/${id}/words`} />
-                )}
+                <SeeAllRow href={`/reading/${id}/words`} />
               </div>
             ) : (
               <SectionEmpty icon={<LanguagesIcon />} title="No words yet" description="Words you look up while reading show up here." />

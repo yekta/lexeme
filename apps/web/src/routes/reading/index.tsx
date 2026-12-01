@@ -127,9 +127,7 @@ function ReadingPage() {
                     bookTitle={lookup.book_id ? titles.get(lookup.book_id) : undefined}
                   />
                 ))}
-                {reading.lookups.length > RECENT_WORDS && (
-                  <SeeAllRow href="/reading/words" />
-                )}
+                <SeeAllRow href="/reading/words" />
               </div>
             ) : (
               <SectionEmpty icon={<LanguagesIcon />} title="No words yet" description="Words you look up while reading show up here." />
@@ -143,9 +141,7 @@ function ReadingPage() {
                 {highlights.slice(0, RECENT_HIGHLIGHTS).map((highlight) => (
                   <HighlightItem key={highlight.id} highlight={highlight} bookTitle={titles.get(highlight.book_id)} />
                 ))}
-                {highlights.length > RECENT_HIGHLIGHTS && (
-                  <SeeAllRow href="/reading/highlights" />
-                )}
+                <SeeAllRow href="/reading/highlights" />
               </div>
             ) : (
               <SectionEmpty icon={<HighlighterIcon />} title="No highlights yet" description="Passages you highlight on your Kindle show up here, with your notes." />
@@ -163,9 +159,7 @@ function ReadingPage() {
                     bookTitle={titles.get(session.book_id)}
                   />
                 ))}
-                {reading.sessions.length > RECENT_SESSIONS && (
-                  <SeeAllRow href="/reading/sessions" />
-                )}
+                <SeeAllRow href="/reading/sessions" />
               </div>
             ) : (
               <SectionEmpty icon={<ClockIcon />} title="No sessions yet" description="Time you spend reading on your Kindle shows up here." />
@@ -179,13 +173,11 @@ function ReadingPage() {
                 {finished.slice(0, RECENT_FINISHED).map((book) => (
                   <BookCard key={book.id} book={book} />
                 ))}
-                {finished.length > RECENT_FINISHED && (
-                  <SeeAllRow
+                <SeeAllRow
                     href="/reading/finished"
                     standalone
                     className="col-span-full"
                   />
-                )}
               </div>
             ) : (
               <SectionEmpty icon={<BookCheckIcon />} title="Nothing finished yet" description="Books you finish on your Kindle show up here." />

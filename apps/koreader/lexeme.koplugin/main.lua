@@ -113,6 +113,7 @@ function Lexeme:init()
     require("lexeme/devrestart").watch()
     require("lexeme/memory").install()
     require("lexeme/powerevents").install()
+    require("lexeme/opening_sleep").install()
     if self.ui.document then
         Reader.install(self.ui)
         return
@@ -139,7 +140,9 @@ end
 
 -- Plugins read their settings after KOReader's own reader modules, and before the book loads.
 function Lexeme:onReadSettings()
-    if self.ui.document then Reader.beforeLoad(self.ui) end
+    if not self.ui.document then return end
+    require("lexeme/opening_sleep").watch(self.ui)
+    Reader.beforeLoad(self.ui)
 end
 
 function Lexeme:onPreRenderDocument()
@@ -317,7 +320,7 @@ function Lexeme:openBook(path)
     -- this big needs it more than the spinner does.
     local still = (lfs.attributes(path, "size") or 0) > BIG_BOOK_BYTES
     UIManager:nextTick(function()
-        if not quick then require("lexeme/loading").show(nil, still) end
+        if not quick then require("lexeme/loading").show(nil, still, path) end
         UIManager:nextTick(function()
             require("apps/reader/readerui"):showReader(path, nil, true)
         end)

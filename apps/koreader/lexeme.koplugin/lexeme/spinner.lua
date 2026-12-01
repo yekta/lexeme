@@ -5,7 +5,9 @@
 local Blitbuffer = require("ffi/blitbuffer")
 local Screen = require("device").screen
 local UIManager = require("ui/uimanager")
+local ffi = require("ffi")
 local ffiutil = require("ffi/util")
+require("ffi/posix_h")
 
 local Spinner = {}
 
@@ -59,9 +61,10 @@ function Spinner.prepare(size)
     return frames
 end
 
-local function spin(frames, x, y, size)
+-- Ends with KOReader: a child left behind would turn the spinner over whatever shows next.
+local function spin(frames, x, y, size, parent)
     local i = 0
-    while true do
+    while ffi.C.getppid() == parent do
         Screen.bb:blitFrom(frames[i % FRAMES + 1], x, y, 0, 0, size, size)
         Screen:refreshFast(x, y, size, size)
         ffiutil.usleep(FRAME_SECONDS * 1e6)
@@ -73,7 +76,8 @@ end
 function Spinner.start(x, y, size)
     Spinner.stop()
     local frames = Spinner.prepare(size)
-    spinner_pid = ffiutil.runInSubProcess(function() spin(frames, x, y, size) end) or nil
+    local parent = ffi.C.getpid()
+    spinner_pid = ffiutil.runInSubProcess(function() spin(frames, x, y, size, parent) end) or nil
 end
 
 function Spinner.stop()

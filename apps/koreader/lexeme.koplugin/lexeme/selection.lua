@@ -322,7 +322,7 @@ function Selection:htmlWidget(w, h)
     if self.html then self.html:free() end
     local result = self.results[self.index]
     self.html = HtmlBoxWidget:new{ dimen = Geom:new{ w = w, h = h } }
-    self.html:setContent(self:entriesHtml(), (result.css or "") .. Definition.CSS, D.s(30), false, nil,
+    self.html:setContent(self:entriesHtml(), Definition.stylesheet(result.css), D.s(30), false, nil,
         result.dictionary_resource_directory)
     self.html_index = self.index
     return self.html

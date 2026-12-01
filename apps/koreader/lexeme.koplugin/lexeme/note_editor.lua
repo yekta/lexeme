@@ -72,6 +72,12 @@ function NoteEditor:init()
     self.keyboard.shift = startsSentence(self.text)
 end
 
+-- Everything that shows pressed (keys, ⋮, ✕) is on the card or the keyboard, which the editor paints
+-- whole: taking a pressed look away needs only the editor drawn, not the page under it.
+function NoteEditor:redrawTarget()
+    return self
+end
+
 function NoteEditor:cardBox()
     return Geom:new{ x = D.px(CARD.x), y = D.px(CARD.y), w = D.px(CARD.w), h = D.px(CARD.h) }
 end

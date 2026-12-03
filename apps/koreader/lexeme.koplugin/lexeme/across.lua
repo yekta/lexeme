@@ -9,6 +9,10 @@ selection then runs only to the end of the new page's first sentence, wherever t
 that. KOReader's own way, scrolling the page while the finger is in a corner, is off meanwhile.
 Measured on a Paperwhite 5.
 
+Backwards it goes the same way, as Amazon's guides describe it: a finger resting in the top-left
+corner (left fifth, top tenth) turns to the previous page, and the selection first runs back only
+to the start of that page's last sentence.
+
 Once the finger lifts, it stays a selection, as one on a single page does (Amazon's reader
 highlights it by itself); its end on another page has no handle (lexeme/marks.lua).
 ]]
@@ -29,8 +33,11 @@ function Across.enabled()
     return G_reader_settings:nilOrTrue("lexeme_select_across_pages")
 end
 
-local function inCorner(pos)
-    return pos.x >= Screen:getWidth() * 0.8 and pos.y >= Screen:getHeight() * 0.9
+-- The way a finger resting at `pos` turns: 1 in the bottom-right corner, -1 in the top-left one.
+local function cornerTurn(pos)
+    local w, h = Screen:getWidth(), Screen:getHeight()
+    if pos.x >= w * 0.8 and pos.y >= h * 0.9 then return 1 end
+    if pos.x <= w * 0.2 and pos.y <= h * 0.1 then return -1 end
 end
 
 -- A sentence's last mark, and the closing quotes and brackets that may follow it.
@@ -76,6 +83,27 @@ local function firstSentenceEnd(document)
     return last
 end
 
+-- The start of the last sentence that starts on this page (after the last . ? or ! before the page's
+-- end), or of the page's first word when none does: firstSentenceEnd() the other way round.
+local function lastSentenceStart(document)
+    local page = document:getCurrentPage()
+    if page >= document:getPageCount() then return end
+    local from = document:getPageXPointer(page + 1)
+    local first
+    for _ = 1, MAX_WORDS do
+        local word_start = from and document:getPrevVisibleWordStart(from)
+        if not word_start or not document:isXPointerInCurrentPage(word_start) then break end
+        first = word_start
+        local before = document:getPrevVisibleWordEnd(word_start)
+        if not before then break end
+        if sentenceEndLength(document:getTextFromXPointers(before, word_start) or "") > 0 then
+            return word_start
+        end
+        from = word_start
+    end
+    return first
+end
+
 -- The text from `a` to `b`, either way round, with its boxes on this page.
 function Across.range(document, a, b)
     if document:compareXPointers(a, b) == -1 then a, b = b, a end
@@ -84,21 +112,24 @@ function Across.range(document, a, b)
     return { text = text, pos0 = a, pos1 = b, sboxes = document:getScreenBoxesFromPositions(a, b, true) }
 end
 
--- The end of the word under `pos`, or under the nearest point above it with text: a finger in the
--- corner is often below the page's last line.
-local function wordEndAt(document, pos)
+-- The word under `pos`, or under the nearest point towards the text with one: a finger in the
+-- bottom corner is often below the page's last line, one in the top corner above its first.
+local function wordAt(document, pos)
     local raw = document._document
+    local towards = pos.y < Screen:getHeight() / 2 and 1 or -1
     for dy = 0, REACH_UP, REACH_STEP do
-        local y = pos.y - dy
+        local y = pos.y + towards * dy
         local word = raw:getTextFromPositions(pos.x, y, pos.x, y, false, false)
-        if word and word.pos1 then return word.pos1 end
+        if word and word.pos0 and word.pos1 then return word end
     end
 end
 
--- The selection from `anchor` to the word under `pos`.
+-- The selection from `anchor` to the word under `pos`, that word included on either side of it.
 function Across.selectTo(document, anchor, pos)
-    local stop = wordEndAt(document, pos)
-    if stop then return Across.range(document, anchor, stop) end
+    local word = wordAt(document, pos)
+    if not word then return end
+    local before = document:compareXPointers(word.pos0, anchor) == 1
+    return Across.range(document, anchor, before and word.pos0 or word.pos1)
 end
 
 -- Whether the selection starts before this page and goes on after it.
@@ -158,23 +189,34 @@ function Across.install(ui)
         UIManager:scheduleIn(delay, turn)
     end
 
-    -- Once the page's first sentence has been shown a while, the selection follows the finger again.
+    -- Once the page's first (or last) sentence has been shown a while, the selection follows the
+    -- finger again.
     local function follow()
         state.waiting = false
         if not (hl.hold_pos and state.anchor) then return end
         setSelection(Across.selectTo(document, state.anchor, state.finger))
-        if inCorner(state.finger) then scheduleTurn(AGAIN_S) end
+        if state.corner then scheduleTurn(AGAIN_S) end
     end
 
     turn = function()
         state.turn_scheduled = nil
-        if not (hl.hold_pos and hl.selected_text and hl.selected_text.pos0) then return end
-        if document:getCurrentPage() >= document:getPageCount() then return end
-        state.anchor = state.anchor or hl.selected_text_start_xpointer or hl.selected_text.pos0
-        ui:handleEvent(Event:new("GotoViewRel", 1))
+        local by = state.corner
+        local selected = hl.selected_text
+        if not (by and hl.hold_pos and selected and selected.pos0) then return end
+        local page = document:getCurrentPage()
+        if (by > 0 and page >= document:getPageCount()) or (by < 0 and page <= 1) then return end
+        -- The selection keeps the word the finger first held: from its start going on, to its end going back.
+        if not state.anchor then
+            if by > 0 then
+                state.anchor = hl.selected_text_start_xpointer or selected.pos0
+            else
+                state.anchor = state.held_end or selected.pos1
+            end
+        end
+        ui:handleEvent(Event:new("GotoViewRel", by))
         state.turned = true
         state.waiting = true
-        local stop = firstSentenceEnd(document)
+        local stop = by > 0 and firstSentenceEnd(document) or lastSentenceStart(document)
         if stop then setSelection(Across.range(document, state.anchor, stop)) end
         UIManager:scheduleIn(FIRST_SENTENCE_S, follow)
     end
@@ -188,23 +230,22 @@ function Across.install(ui)
     local on_hold, on_hold_pan, on_hold_release = hl.onHold, hl.onHoldPan, hl.onHoldRelease
     hl.onHold = function(self, arg, ges)
         reset()
-        return on_hold(self, arg, ges)
+        local handled = on_hold(self, arg, ges)
+        state.held_end = self.selected_text and self.selected_text.pos1
+        return handled
     end
     hl.onHoldPan = function(self, arg, ges)
         if not (Across.enabled() and ui.view.view_mode == "page" and self.hold_pos) then
             return on_hold_pan(self, arg, ges)
         end
         state.finger = ges.pos
-        -- The corner counts from when the finger goes in; while the page's first sentence shows,
-        -- follow() looks at where the finger is.
-        local was_in = state.in_corner
-        state.in_corner = inCorner(ges.pos)
-        if not state.waiting then
-            if not state.in_corner then
-                unscheduleTurn()
-            elseif not was_in then
-                scheduleTurn(DWELL_S)
-            end
+        -- A corner counts from when the finger goes in; while the page's first (or last) sentence
+        -- shows, follow() looks at where the finger is.
+        local was = state.corner
+        state.corner = cornerTurn(ges.pos)
+        if not state.waiting and state.corner ~= was then
+            unscheduleTurn()
+            if state.corner then scheduleTurn(DWELL_S) end
         end
         -- After a turn the selection is made from where it started, which is on an earlier page.
         if state.turned then

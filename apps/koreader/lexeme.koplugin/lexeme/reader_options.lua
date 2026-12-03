@@ -37,6 +37,7 @@ function ReaderOptions.rows(changed, progress_page)
             toggle = G_reader_settings:isTrue("lexeme_show_clock"),
             tap = function()
                 G_reader_settings:flipNilOrFalse("lexeme_show_clock")
+                require("lexeme/footer").startClock()
                 changed()
             end,
         },

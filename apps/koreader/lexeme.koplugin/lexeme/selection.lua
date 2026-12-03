@@ -57,6 +57,7 @@ function Selection:init()
     self.ges_events.LexemePanRelease = { GestureRange:new{ ges = "pan_release", range = full } }
     self.ges_events.LexemeHoldPan = { GestureRange:new{ ges = "hold_pan", range = full } }
     self.ges_events.LexemeHoldRelease = { GestureRange:new{ ges = "hold_release", range = full } }
+    self.ges_events.LexemeMultiSwipe = { GestureRange:new{ ges = "multiswipe", range = full } }
 end
 
 -- A lookup still running is cancelled with its sheet.
@@ -690,14 +691,34 @@ function Selection:startDrag(pos)
     return true
 end
 
+-- A drag up or down the definition turns its page, as a quick swipe does, however it was made:
+-- slowly (KOReader makes that a pan), after the finger rested (a hold), or bending on the way.
+function Selection:swipeSheet(from, to)
+    if not (from and to and self:hasSheet()) then return false end
+    local sheet_top, sheet_bottom = self:sheetSpan()
+    if from.y < sheet_top or from.y > sheet_bottom then return false end
+    local dx, dy = to.x - from.x, to.y - from.y
+    if math.abs(dy) < D.s(40) or math.abs(dy) <= math.abs(dx) then return false end
+    self:turn(dy < 0 and 1 or -1)
+    return true
+end
+
 function Selection:onLexemePan(_, ges)
-    if not self.dragging and not self:startDrag(ges.start_pos or ges.pos) then return true end
+    if not self.dragging and not self:startDrag(ges.start_pos or ges.pos) then
+        self.swipe_from = ges.start_pos or ges.pos
+        return true
+    end
     self:dragTo(ges.pos)
     return true
 end
 
 function Selection:onLexemePanRelease(_, ges)
-    if not self.dragging then return true end
+    if not self.dragging then
+        local from = self.swipe_from
+        self.swipe_from = nil
+        self:swipeSheet(from, ges.pos)
+        return true
+    end
     self:dragTo(ges.pos)
     self:endDrag()
     return true
@@ -705,7 +726,9 @@ end
 
 -- A finger that rests on a handle before moving it makes a hold.
 function Selection:onLexemeHold(arg, ges)
+    self.swipe_from = nil
     if self:startDrag(ges.pos) then return true end
+    self.swipe_from = ges.pos
     return View.onLexemeHold(self, arg, ges)
 end
 
@@ -716,6 +739,16 @@ end
 
 function Selection:onLexemeHoldRelease(_, ges)
     return self:onLexemePanRelease(_, ges)
+end
+
+-- A handle dragged quickly along a bent path, or a bent swipe on the definition.
+function Selection:onLexemeMultiSwipe(_, ges)
+    if self.dragging then
+        self:dragTo(ges.end_pos or ges.pos)
+        self:endDrag()
+        return true
+    end
+    if self:swipeSheet(ges.pos, ges.end_pos) then return true end
 end
 
 function Selection:onSwipe(direction, ges)

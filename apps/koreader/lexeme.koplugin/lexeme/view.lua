@@ -346,6 +346,17 @@ function View:onLexemeHoldRelease(_, ges)
     if self:dragTo(ges.pos, true) then return true end
 end
 
+local SLANTED = { northeast = true, northwest = true, southeast = true, southwest = true }
+
+-- KOReader names a slanted swipe (30° to 60° off the edges) "northeast" and the like; the views
+-- here go by the four directions, so a slanted one counts as the one it leans to.
+function View.straighten(direction, from, to)
+    if not (SLANTED[direction] and from and to) then return direction end
+    local dx, dy = to.x - from.x, to.y - from.y
+    if math.abs(dx) > math.abs(dy) then return dx < 0 and "west" or "east" end
+    return dy < 0 and "north" or "south"
+end
+
 function View:onLexemeSwipe(_, ges)
     self:stopRepeat()
     self:releaseTouch()
@@ -357,7 +368,7 @@ function View:onLexemeSwipe(_, ges)
         return true
     end
     if not self:isInside(ges.pos) then return self.takes_all_taps end
-    local handled = self:onSwipe(ges.direction, ges)
+    local handled = self:onSwipe(View.straighten(ges.direction, ges.pos, ges.end_pos), ges)
     return handled or self.takes_all_taps
 end
 

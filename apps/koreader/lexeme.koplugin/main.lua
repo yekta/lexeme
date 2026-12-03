@@ -170,6 +170,7 @@ function Lexeme:onReaderReady()
     Reader.onReaderReady(self.ui)
     require("lexeme/loading").close()
     require("lexeme/cachesave").start(self.ui)
+    require("lexeme/footer").startClock(self.ui)
 end
 
 -- A book laid out again (a font change) has its cache written again while it's read.
@@ -196,6 +197,7 @@ function Lexeme:onCloseDocument()
     if NoteEditor then NoteEditor.keepOpen() end
     require("lexeme/memory").soon()
     require("lexeme/cachesave").stop()
+    require("lexeme/footer").stopClock()
     require("lexeme/highlight_positions").save(self.ui)
     require("lexeme/sync").soon()
 end
@@ -214,6 +216,7 @@ function Lexeme:onSaveSettings()
 end
 
 function Lexeme:onSuspend()
+    require("lexeme/footer").stopClock()
     require("lexeme/network").beforeSleep()
     require("lexeme/timer").sleep()
     require("lexeme/sync").beforeSleep()
@@ -223,6 +226,7 @@ function Lexeme:onResume()
     require("lexeme/network").afterWake()
     require("lexeme/timer").wake()
     require("lexeme/sync").afterWake()
+    require("lexeme/footer").startClock()
 end
 
 function Lexeme:onLexemeSync()

@@ -1,6 +1,8 @@
 -- The line under the page: reading progress on the left, percent on the right.
 local BookList = require("ui/widget/booklist")
+local Geom = require("ui/geometry")
 local Screen = require("device").screen
+local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 
 local D = require("lexeme/draw")
@@ -83,14 +85,55 @@ function Footer:paintTo(bb)
     -- After a link, the bar to go back takes the line's place (lexeme/notes.lua).
     local Notes = require("lexeme/notes")
     if Notes.barActive(self.ui) then return Notes.paintBar(bb, self.ui) end
+    self.clock_text = nil
     if G_reader_settings:isTrue("lexeme_show_clock") then
-        D.textCenter(bb, w / 2, D.px(42), face(), Status.clock())
+        self.clock_text = Status.clock()
+        D.textCenter(bb, w / 2, D.px(42), face(), self.clock_text)
     end
     local text = leftText(self.ui)
     if not text then return end
     local baseline = h - D.px(22)
     D.text(bb, D.px(80), baseline, face(), text)
     D.textRight(bb, w - D.px(81), baseline, face(), Progress.percent(self.ui) .. "%")
+end
+
+-- The clock is drawn with the page, so on its own it would only move at the next page turn. When
+-- the minute changes, it alone is drawn again, as KOReader's footer does, while the page is on top.
+-- The page's text starts 66 px down; the clock's ink ends above 50 px.
+local clock_ui
+
+function Footer:repaintClock()
+    local top = UIManager:getTopmostVisibleWidget()
+    if not (top and top.name == "ReaderUI" and self.clock_text) then return end
+    if require("lexeme/notes").barActive(self.ui) then return end
+    local text = Status.clock()
+    if text == self.clock_text then return end
+    local f = face()
+    local w = math.max(D.width(f, text), D.width(f, self.clock_text)) + D.px(16)
+    local rect = Geom:new{ x = math.floor((Screen:getWidth() - w) / 2), y = D.px(10), w = w, h = D.px(48) }
+    D.rect(Screen.bb, rect.x, rect.y, rect.w, rect.h, D.WHITE)
+    D.textCenter(Screen.bb, Screen:getWidth() / 2, D.px(42), f, text)
+    self.clock_text = text
+    UIManager:setDirty(nil, "ui", rect)
+end
+
+function Footer.tickClock()
+    local footer = clock_ui and clock_ui.document and clock_ui.view.view_modules.lexeme_footer
+    if not footer then return end
+    footer:repaintClock()
+    Footer.startClock()
+end
+
+-- Runs a second after each minute turns, while a book is open with the clock shown.
+function Footer.startClock(ui)
+    UIManager:unschedule(Footer.tickClock)
+    clock_ui = ui or clock_ui
+    if not (clock_ui and clock_ui.document and G_reader_settings:isTrue("lexeme_show_clock")) then return end
+    UIManager:scheduleIn(61 - tonumber(os.date("%S")), Footer.tickClock)
+end
+
+function Footer.stopClock()
+    UIManager:unschedule(Footer.tickClock)
 end
 
 return Footer

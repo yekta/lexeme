@@ -7,6 +7,7 @@ local DocumentRegistry = require("document/documentregistry")
 local ReadHistory = require("readhistory")
 local RenderImage = require("ui/renderimage")
 local UIManager = require("ui/uimanager")
+local ffi = require("ffi")
 local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
 
@@ -385,28 +386,150 @@ edition's cover too small to fill a cover's place, and the book's own cover is d
 ]]
 local MIN_THUMBNAIL_H = 400
 
+--[[
+A smaller thumbnail of the same picture still has Amazon's tones. Books sent to the Kindle, and the
+copies in documents/Converted, carry the Kindle's own greyscale copy of their cover, often flatter than
+the thumbnail: The Brothers Karamazov's black background is 37 of 255 in the book, 0 in the thumbnail.
+Such a cover keeps its own detail and takes the thumbnail's tones, by matching the two histograms. A
+thumbnail of another picture (another edition's cover, a 60 x 40 stand-in) is left out: the two must
+match, block by block, at SAME_PICTURE or better.
+]]
+local MIN_TONES_H = 150
+local SAME_PICTURE = 0.8
+local GRID_W, GRID_H = 12, 18
+
+-- What each Kindle thumbnail was found to be for: "cover", a tone table (uint8_t[256]), or false
+-- (nothing). Kept so the small ones aren't decoded again each time a cover is drawn.
+local thumbnail_use = {}
+
+local function greyImage(image)
+    if image:getType() == Blitbuffer.TYPE_BB8 then return image end
+    local w, h = image:getWidth(), image:getHeight()
+    local grey = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
+    grey:blitFrom(image, 0, 0, 0, 0, w, h)
+    image:free()
+    return grey
+end
+
+local function decode(file)
+    local ok, image = pcall(RenderImage.renderImageFile, RenderImage, file, false)
+    if not ok or not image then return nil end
+    return greyImage(image)
+end
+
+-- Mean grey of each block of a GRID_W x GRID_H grid over a BB8 picture.
+local function blockMeans(bb)
+    local w, h, stride = bb:getWidth(), bb:getHeight(), tonumber(bb.stride)
+    local data = ffi.cast("uint8_t *", bb.data)
+    local means = {}
+    local function span(i, size, count)
+        local from = math.floor(i * size / count)
+        return from, math.max(from + 1, math.floor((i + 1) * size / count))
+    end
+    for by = 0, GRID_H - 1 do
+        local y0, y1 = span(by, h, GRID_H)
+        for bx = 0, GRID_W - 1 do
+            local x0, x1 = span(bx, w, GRID_W)
+            local sum = 0
+            for y = y0, y1 - 1 do
+                local row = data + y * stride
+                for x = x0, x1 - 1 do sum = sum + row[x] end
+            end
+            means[#means + 1] = sum / ((y1 - y0) * (x1 - x0))
+        end
+    end
+    return means
+end
+
+local function correlation(a, b)
+    local n, ma, mb = #a, 0, 0
+    for i = 1, n do ma, mb = ma + a[i], mb + b[i] end
+    ma, mb = ma / n, mb / n
+    local sab, saa, sbb = 0, 0, 0
+    for i = 1, n do
+        local da, db = a[i] - ma, b[i] - mb
+        sab, saa, sbb = sab + da * db, saa + da * da, sbb + db * db
+    end
+    if saa == 0 or sbb == 0 then return 0 end
+    return sab / math.sqrt(saa * sbb)
+end
+
+-- The cumulative share of a BB8 picture's pixels at or below each grey.
+local function cumulative(bb)
+    local w, h, stride = bb:getWidth(), bb:getHeight(), tonumber(bb.stride)
+    local data = ffi.cast("uint8_t *", bb.data)
+    local counts = ffi.new("uint32_t[256]")
+    for y = 0, h - 1 do
+        local row = data + y * stride
+        for x = 0, w - 1 do
+            local v = row[x]
+            counts[v] = counts[v] + 1
+        end
+    end
+    local shares, total = {}, 0
+    for v = 0, 255 do
+        total = total + counts[v]
+        shares[v] = total / (w * h)
+    end
+    return shares
+end
+
+-- The tone table that gives the book's cover the thumbnail's tones, or nil when the thumbnail
+-- isn't the same picture. Compared at the thumbnail's size, so both are equally soft.
+local function toneTable(cover, thumbnail)
+    local tw, th = thumbnail:getWidth(), thumbnail:getHeight()
+    local small = RenderImage:scaleBlitBuffer(cover, tw, th, false)
+    if small ~= cover then small = greyImage(small) end
+    local same = correlation(blockMeans(small), blockMeans(thumbnail)) >= SAME_PICTURE
+    local from = same and cumulative(small)
+    if small ~= cover then small:free() end
+    if not same then return nil end
+    local to = cumulative(thumbnail)
+    local tones, u = ffi.new("uint8_t[256]"), 0
+    for v = 0, 255 do
+        while u < 255 and to[u] < from[v] - 1e-9 do u = u + 1 end
+        tones[v] = u
+    end
+    return tones
+end
+
+local function applyTones(bb, tones)
+    if bb:getType() ~= Blitbuffer.TYPE_BB8 then return end
+    local w, h, stride = bb:getWidth(), bb:getHeight(), tonumber(bb.stride)
+    local data = ffi.cast("uint8_t *", bb.data)
+    for y = 0, h - 1 do
+        local row = data + y * stride
+        for x = 0, w - 1 do row[x] = tones[row[x]] end
+    end
+end
+
+-- The Kindle's thumbnail of a book when it's a whole cover. Else, when it can lend its tones: the tone
+-- table found before, or the thumbnail itself and its file to find one from (the caller frees it).
 local function amazonThumbnail(path)
     local entry = AmazonLibrary.forPath(path)
     local file = entry and entry.thumbnail
-    if not file or lfs.attributes(file, "mode") ~= "file" then return nil end
-    local ok, image = pcall(RenderImage.renderImageFile, RenderImage, file, false)
-    if not ok or not image then return nil end
-    local w, h = image:getWidth(), image:getHeight()
-    if h < MIN_THUMBNAIL_H or h <= w then
-        image:free()
+    local use = file and thumbnail_use[file]
+    if not file or use == false or lfs.attributes(file, "mode") ~= "file" then return nil end
+    if use and use ~= "cover" then return nil, use end
+    local image = decode(file)
+    if not image then
+        thumbnail_use[file] = false
         return nil
     end
-    if image:getType() ~= Blitbuffer.TYPE_BB8 then
-        local grey = Blitbuffer.new(w, h, Blitbuffer.TYPE_BB8)
-        grey:blitFrom(image, 0, 0, 0, 0, w, h)
-        image:free()
-        image = grey
+    local w, h = image:getWidth(), image:getHeight()
+    if h >= MIN_THUMBNAIL_H and h > w then
+        thumbnail_use[file] = "cover"
+        return image
     end
-    return image
+    if h >= MIN_TONES_H then return nil, nil, image, file end
+    thumbnail_use[file] = false
+    image:free()
+    return nil
 end
 
 -- Returns the cover scaled to fit w x h, or nil when there is none (yet): a cover set in KOReader,
--- else Amazon's picture of a store book, else the cover inside the book.
+-- else Amazon's picture of a store book, else the cover inside the book, in the tones of the
+-- Kindle's smaller thumbnail of it when there is one.
 -- `contain`: the cover fitted whole into w x h, as the Kindle's library grid shows them, rather than a
 -- taller book-shaped one trimmed to the box.
 function Books.cover(book, w, h, contain)
@@ -414,17 +537,28 @@ function Books.cover(book, w, h, contain)
     cover_paint[key] = paint
     local cached = cover_cache[key]
     if cached ~= nil then return cached or nil end
-    local image = not DocSettings:findCustomCoverFile(book.path) and amazonThumbnail(book.path) or nil
+    local image, tones, thumbnail, thumbnail_file
+    if not DocSettings:findCustomCoverFile(book.path) then
+        image, tones, thumbnail, thumbnail_file = amazonThumbnail(book.path)
+    end
     if not image then
         local manager = infoManager()
         local meta = manager and manager:getBookInfo(book.path, true)
-        if not meta or not meta.cover_bb then
+        image = meta and meta.cover_bb
+        if thumbnail then
+            if image then
+                tones = image:getType() == Blitbuffer.TYPE_BB8 and toneTable(image, thumbnail) or nil
+                thumbnail_use[thumbnail_file] = tones or false
+            end
+            thumbnail:free()
+        end
+        if not image then
             if meta then cover_cache[key] = false end
             return nil
         end
-        image = meta.cover_bb
     end
     local cover = Books.fill(image, w, h, contain)
+    if tones then applyTones(cover, tones) end
     cover_cache[key] = cover
     cover_count = cover_count + 1
     dropOldCovers()

@@ -281,6 +281,7 @@ end
 function Search:showInLibrary()
     local shell = self.shell
     shell.books = self.results
+    shell.search_results = true
     shell.tab = "library"
     shell.page = 1
     self:close("flashui")

@@ -65,10 +65,15 @@ local function saveKinds(kinds)
     end
 end
 
+-- The Library's page, kept as the Kindle's library keeps its place: back from a book, from another tab
+-- or after a restart, the Library shows the page it was left on. Only the whole library's place is kept
+-- (as sorted, with any kind filter), not a search's results or a status chip's.
+local LIBRARY_PAGE = "lexeme_library_page"
+
 function Shell:init()
     View.init(self)
     self.tab = G_reader_settings:readSetting("lexeme_tab") or "home"
-    self.page = 1
+    self.page = self.tab == "library" and G_reader_settings:readSetting(LIBRARY_PAGE) or 1
     self.filters = { status = {}, kind = savedKinds() }
     self.sort = G_reader_settings:readSetting("lexeme_library_sort") or "recent"
     self.descending = G_reader_settings:nilOrTrue("lexeme_library_descending")
@@ -157,6 +162,7 @@ local function deliveries()
 end
 
 function Shell:query()
+    self.search_results = nil
     self.books = Books.query(self.all, self.filters, self.sort, self.descending)
     for i, book in ipairs(deliveries()) do table.insert(self.books, i, book) end
 end
@@ -228,10 +234,12 @@ function Shell:deleteBook(book)
     self:refresh()
 end
 
+-- A tab opens where it was left (the Library) or at its top; tapping the tab on show goes to the top.
 function Shell:setTab(tab)
+    local again = tab == self:currentTab()
     self.tab = tab
     G_reader_settings:saveSetting("lexeme_tab", tab)
-    self.page = 1
+    self.page = tab == "library" and not again and G_reader_settings:readSetting(LIBRARY_PAGE) or 1
     self:refresh("flashui")
     if tab == "lexeme" then UIManager:nextTick(function() self:refreshDecks() end) end
 end
@@ -338,6 +346,9 @@ function Shell:paintLibrary(bb, x, y, w, h)
         pages = math.max(1, math.ceil(#self.books / per_page))
         self.page = math.min(self.page, pages)
         self:paintList(area, x, area_top, w, (self.page - 1) * per_page)
+    end
+    if not self.search_results and next(self.filters.status) == nil then
+        G_reader_settings:saveSetting(LIBRARY_PAGE, self.page)
     end
     self:paintScrollbar(bb, x + w, area_top, area_bottom, pages)
 

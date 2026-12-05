@@ -85,6 +85,7 @@ end
 -- settings (highlights included) last changed, in seconds, and what's known of where its pages lie in locations.
 function Reading.books()
     local books, highlights, seen, aliases, changed_at, located = {}, {}, {}, {}, {}, {}
+    local BookInfo = require("apps/filemanager/filemanagerbookinfo")
     for _, entry in ipairs(ReadHistory.hist) do
         local file = entry.file
         if file and lfs.attributes(file, "mode") == "file" and DocSettings:hasSidecarFile(file) then
@@ -92,7 +93,9 @@ function Reading.books()
             local key = Reading.bookKey(file, settings)
             if key and not seen[key] then
                 seen[key] = true
-                local props = settings:readSetting("doc_props") or {}
+                -- The book's metadata with what was edited in its Book information (a title or
+                -- authors put right) in place of the original, as the reader shows it.
+                local props = BookInfo.extendProps(settings:readSetting("doc_props"), file)
                 local summary = settings:readSetting("summary") or {}
                 local function text(value) return type(value) == "string" and value ~= "" and value or nil end
                 -- A book never opened in KOReader has no props yet; the library's copy of its metadata does.

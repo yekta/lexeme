@@ -149,18 +149,19 @@ function Reader.install(ui)
     ui.dictionary.showLookupInfo = function(dict, word)
         dict.lookup_progress_msg = Selection.showSearching(ui, word)
     end
-    -- Vocabulary Builder keeps the word with the sentence it was read in, once the sheet is up.
-    local function record(word, results)
+    -- The sentence the word was read in, and where.
+    local function context(word)
         local ok, sentence, pos = pcall(function()
             local before, after = ui.highlight:getSelectedWordContext(15)
             local selected = ui.highlight.selected_text
             return before and Reading.sentence(before, word, after) or nil, selected and selected.pos0
         end)
-        if not ok then sentence, pos = nil, nil end
-        UIManager:nextTick(function() Vocabulary.record(ui, word, results, sentence, pos) end)
+        if not ok then return nil, nil end
+        return sentence, pos
     end
-    local function showResults(dict, word, results, boxes, close_cb)
-        record(word, results)
+    -- Vocabulary Builder keeps the word with the sentence it was read in, once the sheet is up.
+    local function showResults(dict, word, results, boxes, close_cb, sentence, pos)
+        UIManager:nextTick(function() Vocabulary.record(ui, word, results, sentence, pos) end)
         local searching = dict.lookup_progress_msg
         dict.lookup_progress_msg = nil
         local opts = { word = word, results = results, boxes = boxes, close_cb = close_cb,
@@ -169,11 +170,16 @@ function Reader.install(ui)
         if searching then return searching:found(opts) end
         Selection.show(ui, opts)
     end
+    -- The dictionary of the language being read comes first (the sentence's, else the book's).
     ui.dictionary.showDict = function(dict, word, results, boxes, _, close_cb)
-        showResults(dict, word, require("lexeme/definition").closestFirst(word, results or {}), boxes, close_cb)
+        local sentence, pos = context(word)
+        local lang = require("lexeme/languages").reading(sentence, ui.doc_props and ui.doc_props.language)
+        results = require("lexeme/definition").closestFirst(word, results or {}, lang)
+        showResults(dict, word, results, boxes, close_cb, sentence, pos)
     end
     ui.dictionary.showNoResultsDialog = function(dict, word, _, _, boxes, _, close_cb)
-        showResults(dict, word, {}, boxes, close_cb)
+        local sentence, pos = context(word)
+        showResults(dict, word, {}, boxes, close_cb, sentence, pos)
         return true
     end
     -- The dictionary runs as a process of its own. One that can't be started (the Kindle short of

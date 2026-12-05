@@ -61,6 +61,23 @@ function Languages.name(code)
     return NAMES[code] or (code and code ~= "" and code ~= "und" and code:upper()) or "Other"
 end
 
+-- Accented Latin letters as their plain ones, after lowercasing.
+local FOLDS = {
+    ["à"] = "a", ["â"] = "a", ["ä"] = "a", ["á"] = "a", ["ã"] = "a", ["å"] = "a", ["æ"] = "ae",
+    ["ç"] = "c", ["é"] = "e", ["è"] = "e", ["ê"] = "e", ["ë"] = "e", ["î"] = "i", ["ï"] = "i",
+    ["í"] = "i", ["ì"] = "i", ["ı"] = "i", ["ñ"] = "n", ["ô"] = "o", ["ö"] = "o", ["ó"] = "o",
+    ["ò"] = "o", ["õ"] = "o", ["ø"] = "o", ["œ"] = "oe", ["ù"] = "u", ["û"] = "u", ["ü"] = "u",
+    ["ú"] = "u", ["ÿ"] = "y", ["ş"] = "s", ["ğ"] = "g", ["ß"] = "ss",
+}
+
+-- Text with case and accents left out, for matching and sorting: "École", "ecole" and "ÉCOLE"
+-- are the same, and so are "İstanbul" and "istanbul" (a combining mark left after lowercasing,
+-- like the dot of "İ", is dropped).
+function Languages.fold(text)
+    text = Utf8Proc.lowercase(text or "")
+    return (text:gsub("[\195-\197][\128-\191]", FOLDS):gsub("\204[\128-\191]", ""):gsub("\205[\128-\175]", ""))
+end
+
 -- Punctuation outside ASCII, replaced whole: a character class would match the bytes of letters.
 local PUNCTUATION = { "’", "‘", "«", "»", "“", "”", "„", "…", "–", "—" }
 
@@ -147,6 +164,14 @@ function Languages.dictionaries(code, names)
         if Languages.ofDictionary(name) == code then table.insert(list, name) end
     end
     return list
+end
+
+-- The language being read where a word was held: the sentence's when that's clear, otherwise the
+-- book's. nil when neither tells.
+function Languages.reading(sentence, book_language)
+    local detected, clear = Languages.detect(sentence)
+    if detected and clear then return detected end
+    return Languages.code(book_language) or detected
 end
 
 --[[

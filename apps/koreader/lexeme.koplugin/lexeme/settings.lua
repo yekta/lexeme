@@ -983,7 +983,7 @@ function Settings:dictionariesPage()
                 {
                     title = "Show Add to Lexeme",
                     subtitle = "Show Add to Lexeme in the selection toolbar and under each definition. "
-                        .. "It's always in the toolbar's menu.",
+                        .. "While the Kindle is connected to Lexeme, it's always in the toolbar's menu.",
                     toggle = Selection.showsAddButton(),
                     tap = function()
                         G_reader_settings:saveSetting("lexeme_dictionary_add_button", not Selection.showsAddButton())

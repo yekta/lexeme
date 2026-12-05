@@ -66,12 +66,19 @@ function Bluetooth.stateCached()
     return cached_state or 0
 end
 
+-- Tells the open widgets with a LexemeBluetooth event, `on` as asked, so a plugin that only needs to
+-- work while Bluetooth is on (the remote page turner) can start or stop then.
 function Bluetooth.setOn(on)
     changed()
-    return call(function(handle)
+    local done = call(function(handle)
         handle:set_string_property(SERVICE, "BTenable", on and ON or OFF)
         return true
     end)
+    if done then
+        local Event = require("ui/event")
+        require("ui/uimanager"):broadcastEvent(Event:new("LexemeBluetooth", on))
+    end
+    return done
 end
 
 local function truthy(value)

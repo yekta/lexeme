@@ -130,6 +130,7 @@ function Lexeme:init()
     require("lexeme/memory").install()
     require("lexeme/powerevents").install()
     require("lexeme/opening_sleep").install()
+    require("lexeme/status").startClock()
     if self.ui.document then
         Reader.install(self.ui)
         return
@@ -182,6 +183,20 @@ end
 -- the Kindle goes to sleep or wakes up, or Sync is tapped in Quick Actions.
 function Lexeme:onNetworkConnected()
     require("lexeme/sync").soon()
+    require("lexeme/status").repaintSoon()
+end
+
+function Lexeme:onNetworkDisconnected()
+    require("lexeme/status").repaintSoon()
+end
+
+-- The status line's charging bolt follows the cable at once, as on the Kindle.
+function Lexeme:onCharging()
+    require("lexeme/status").repaintSoon()
+end
+
+function Lexeme:onNotCharging()
+    require("lexeme/status").repaintSoon()
 end
 
 -- A highlight or note added, changed or removed goes to Lexeme without waiting for the book to close.
@@ -217,6 +232,7 @@ end
 
 function Lexeme:onSuspend()
     require("lexeme/footer").stopClock()
+    require("lexeme/status").stopClock()
     require("lexeme/network").beforeSleep()
     require("lexeme/timer").sleep()
     require("lexeme/sync").beforeSleep()
@@ -227,6 +243,7 @@ function Lexeme:onResume()
     require("lexeme/timer").wake()
     require("lexeme/sync").afterWake()
     require("lexeme/footer").startClock()
+    require("lexeme/status").startClock()
 end
 
 function Lexeme:onLexemeSync()

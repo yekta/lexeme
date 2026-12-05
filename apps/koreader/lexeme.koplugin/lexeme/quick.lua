@@ -1,6 +1,7 @@
 -- The panel the handle at the top of the screen pulls down: quick toggles, reading timer, brightness and warmth.
 local Device = require("device")
 local Event = require("ui/event")
+local Geom = require("ui/geometry")
 local NetworkMgr = require("ui/network/manager")
 local UIManager = require("ui/uimanager")
 
@@ -22,6 +23,8 @@ local Quick = View:extend{
 }
 
 local PANEL_HEIGHT = 1184
+-- The name, battery and date line, down to above the buttons.
+local HEADER_HEIGHT = 170
 -- The second row of buttons on Amazon's Paperwhite 5 Quick Actions.
 local ROW_PITCH = 232
 
@@ -64,6 +67,24 @@ function Quick:button(bb, cx, cy, icon, kindle, label, on, on_tap)
         D.around(cx, cy, D.s(95), D.s(95), { radius = D.s(48) }))
 end
 
+-- The Kindle's name, the battery, the time and the date, above the buttons.
+function Quick:paintHeader(bb, x, y, w)
+    D.text(bb, x + D.s(37), y + D.s(71), D.face("bold", 40), self.name, D.BLACK, w - D.s(400))
+    local power = Device:getPowerDevice()
+    local level = power:getCapacity()
+    Status.paintBattery(bb, x + w - D.s(94), y + D.s(47), level, power:isCharging())
+    D.textRight(bb, x + w - D.s(111), y + D.s(71), D.face("regular", 34), level .. "%")
+    paintDateLine(bb, x + D.s(40), y + D.s(129))
+end
+
+-- Called by Status.repaint each minute, and when a charger is plugged in or out, while the panel is up.
+function Quick:repaintClock()
+    local r, h = self.dimen, D.s(HEADER_HEIGHT)
+    D.rect(Device.screen.bb, r.x, r.y, r.w, h, D.WHITE)
+    self:paintHeader(Device.screen.bb, r.x, r.y, r.w)
+    UIManager:setDirty(nil, "ui", Geom:new{ x = r.x, y = r.y, w = r.w, h = h })
+end
+
 function Quick:render(bb, x, y, w, h)
     -- With Bluetooth, the buttons take two rows of three, as on Amazon's Paperwhite 5, and what's
     -- below them moves down a row.
@@ -77,12 +98,8 @@ function Quick:render(bb, x, y, w, h)
     D.rect(bb, x, y, w, panel_h, D.WHITE)
     D.rect(bb, x, bottom - D.s(4), w, D.s(4))
 
-    D.text(bb, x + D.s(37), y + D.s(71), D.face("bold", 40), self.name, D.BLACK, w - D.s(400))
+    self:paintHeader(bb, x, y, w)
     local power = Device:getPowerDevice()
-    local level = power:getCapacity()
-    Status.paintBattery(bb, x + w - D.s(94), y + D.s(47), level, power:isCharging())
-    D.textRight(bb, x + w - D.s(111), y + D.s(71), D.face("regular", 34), level .. "%")
-    paintDateLine(bb, x + D.s(40), y + D.s(129))
 
     -- Button centres: one row of five, or Amazon's two rows of three.
     local spots = two_rows and {

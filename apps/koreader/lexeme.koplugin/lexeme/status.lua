@@ -1,6 +1,8 @@
 -- The status line at the top of every screen: clock, pull-down handle, Wi-Fi and battery.
 local Device = require("device")
+local Geom = require("ui/geometry")
 local NetworkMgr = require("ui/network/manager")
+local UIManager = require("ui/uimanager")
 
 local Bluetooth = require("lexeme/bluetooth")
 local D = require("lexeme/draw")
@@ -97,6 +99,8 @@ end
 -- Paints the status line across the top of a view and returns its height. It's drawn at the Kindle's
 -- own sizes (D.px), as on every screen of Amazon's.
 function Status.paint(view, bb, x, y, w, on_handle)
+    Status.last = Status.last or {}
+    Status.last.view, Status.last.x, Status.last.y, Status.last.w = view, x, y, w
     local clock_w = D.text(bb, x + D.px(32), y + D.px(59), D.nface("regular", 28), Status.clock())
     -- Dev mode (scripts/dev-mode.sh) pauses syncing; it says so, so it isn't left on.
     if G_reader_settings:isTrue("lexeme_dev_mode") then
@@ -141,6 +145,46 @@ function Status.paint(view, bb, x, y, w, on_handle)
         D.icon(bb, kindleIcon("WirelessNone") or "wifi-off", x + w - D.px(216), y + D.px(30), D.px(44), D.px(44))
     end
     return D.px(Status.HEIGHT)
+end
+
+-- Draws the status line of the screen on top again, by itself, when what it shows may have changed:
+-- the clock, the battery, a charger plugged in or out, Wi-Fi. Only that strip is drawn and refreshed,
+-- and only while the screen that last drew it is on top; under a menu or a toast it waits for the
+-- next time. A panel on top with a clock of its own (Quick Actions) draws that instead.
+function Status.repaint()
+    local stack = UIManager._window_stack
+    local top = stack and stack[#stack] and stack[#stack].widget
+    if top and top.repaintClock then return top:repaintClock() end
+    local last = Status.last
+    if not (last and top and top == last.view) then return end
+    local h = D.px(Status.HEIGHT)
+    local bb = Device.screen.bb
+    D.rect(bb, last.x, last.y, last.w, h, D.WHITE)
+    Status.paint(last.view, bb, last.x, last.y, last.w)
+    UIManager:setDirty(nil, "ui", Geom:new{ x = last.x, y = last.y, w = last.w, h = h })
+end
+
+-- A second after each minute turns, while the Kindle is awake; the battery's warnings are checked
+-- with it.
+local function tick()
+    Status.repaint()
+    require("lexeme/low_battery").check()
+    UIManager:scheduleIn(61 - tonumber(os.date("%S")), tick)
+end
+
+function Status.startClock()
+    UIManager:unschedule(tick)
+    UIManager:scheduleIn(61 - tonumber(os.date("%S")), tick)
+end
+
+function Status.stopClock()
+    UIManager:unschedule(tick)
+end
+
+-- After a charger or Wi-Fi changes, once the Kindle's own state has caught up.
+function Status.repaintSoon()
+    UIManager:unschedule(Status.repaint)
+    UIManager:scheduleIn(1, Status.repaint)
 end
 
 return Status

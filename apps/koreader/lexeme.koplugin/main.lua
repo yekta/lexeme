@@ -211,13 +211,16 @@ function Lexeme:onNetworkDisconnected()
     require("lexeme/status").repaintSoon()
 end
 
--- The status line's charging bolt follows the cable at once, as on the Kindle.
+-- The status line's charging bolt follows the cable at once, as on the Kindle; a cable to a computer also says
+-- to exit KOReader to use the Kindle as a USB drive.
 function Lexeme:onCharging()
     require("lexeme/status").repaintSoon()
+    require("lexeme/usb").charging()
 end
 
 function Lexeme:onNotCharging()
     require("lexeme/status").repaintSoon()
+    require("lexeme/usb").notCharging()
 end
 
 -- A highlight or note added, changed or removed goes to Lexeme without waiting for the book to close.

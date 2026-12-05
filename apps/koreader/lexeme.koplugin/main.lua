@@ -99,10 +99,14 @@ PluginLoader.createPluginInstance = function(loader, plugin, attr)
 end
 -- The vocabulary's database stays open while the Kindle is awake, and the library cache is written
 -- as it goes to sleep; quitting does both.
+local function writeLibraryCache()
+    local ok, err = pcall(require("lexeme/library_cache").flush)
+    if not ok then require("logger").warn("Lexeme: library cache", err) end
+end
 local quit = UIManager.quit
 UIManager.quit = function(...)
     require("lexeme/vocabulary").close()
-    require("lexeme/library_cache").flush()
+    writeLibraryCache()
     return quit(...)
 end
 -- A book file this big opens without the spinner turning (see Lexeme:openBook).
@@ -250,7 +254,7 @@ end
 function Lexeme:onSuspend()
     require("lexeme/vocabulary").close()
     -- Once the sleep cover is drawn.
-    UIManager:tickAfterNext(require("lexeme/library_cache").flush)
+    UIManager:tickAfterNext(writeLibraryCache)
     require("lexeme/footer").stopClock()
     require("lexeme/status").stopClock()
     require("lexeme/network").beforeSleep()

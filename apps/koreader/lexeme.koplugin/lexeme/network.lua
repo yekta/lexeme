@@ -29,13 +29,15 @@ function Network.hasRoute()
     return routes:match("\n%S+%s+00000000%s") ~= nil
 end
 
+-- Any USB supply counts: kernels name them by kind (USB_SDP from a computer, USB_CDP from a computer's charging
+-- port, USB_DCP from a wall charger, ...), a Paperwhite 5 on a Mac reads USB_CDP.
 local function cableIn()
     if lfs.attributes(POWER_SUPPLIES, "mode") ~= "directory" then return false end
     for name in lfs.dir(POWER_SUPPLIES) do
         local dir = POWER_SUPPLIES .. "/" .. name
         local kind = (read(dir .. "/type") or ""):match("%S+")
         local online = (read(dir .. "/online") or ""):match("%S+")
-        if (kind == "USB" or kind == "Mains") and online == "1" then return true end
+        if kind and (kind == "Mains" or kind:match("^USB")) and online == "1" then return true end
     end
     return false
 end

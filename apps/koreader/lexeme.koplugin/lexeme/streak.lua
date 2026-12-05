@@ -9,6 +9,7 @@ local LuaSettings = require("luasettings")
 local lfs = require("libs/libkoreader-lfs")
 
 local Api = require("lexeme/api")
+local Languages = require("lexeme/languages")
 
 local Streak = {}
 
@@ -453,14 +454,107 @@ local function importedBooks()
     return books
 end
 
--- Finished books by key: KOReader's, and those the imported history finished that KOReader hasn't.
-local function finishedBooks()
-    local books = {}
-    for key, book in pairs(finishedInKOReader()) do books[key] = book end
-    for _, book in ipairs(importedBooks()) do
-        if book.finished_at and not books[book.key] then
-            books[book.key] = { title = book.title, authors = book.authors, at = book.finished_at }
+--[[
+One book under several names. Amazon's history can list a book twice (as a sample and as the
+purchase, or as a personal document and a store book), and a converted copy KOReader has finished
+is the Amazon book it came from. Their titles differ in case, accents, punctuation or a subtitle:
+"The True Believer" and "The True Believer: Thoughts on the Nature of Mass Movements", "Piranesi"
+and "Piranesi - Susanna Clarke", "Galîz Kahraman" and "Galiz Kahraman". Two titles are one book
+when they're the same without case, accents and punctuation, or when one is the other's main title
+(before ":", "(", "[" or " - "), and the authors share a name where both are known. Only a whole
+title may equal a main title, so a series' books ("Dune: Messiah", "Dune: Part One") stay apart.
+Untitled books never match.
+]]
+local UNTITLED = { [""] = true, ["untitled"] = true, ["untitled book"] = true }
+
+-- Punctuation, and the dashes, quotes and ellipsis of U+2010 to U+2027, as spaces; spaces collapsed.
+local function plain(text)
+    return (text:gsub("\226\128[\144-\167]", " "):gsub("%p", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
+end
+
+-- The whole title and its main title, folded and plain.
+local function titleForms(title)
+    local folded = Languages.fold(title)
+    local cut
+    for _, separator in ipairs({ "%s*[:%(%[]", "%s+%-%s" }) do
+        local at = folded:find(separator)
+        if at and at > 1 and (not cut or at < cut) then cut = at end
+    end
+    local whole = plain(folded)
+    return whole, cut and plain(folded:sub(1, cut - 1)) or whole
+end
+
+-- The names of three letters or more in an authors line, or nil when there's none ("N/A").
+local function namesOf(authors)
+    if type(authors) ~= "string" then return nil end
+    local names, any = {}, false
+    for name in plain(Languages.fold(authors)):gmatch("%S+") do
+        if #name >= 3 then names[name], any = true, true end
+    end
+    return any and names or nil
+end
+
+local function shareAName(a, b)
+    if not (a and b) then return true end
+    for name in pairs(a) do
+        if b[name] then return true end
+    end
+    return false
+end
+
+-- Books added under their titles, to find the one a title and authors belong to.
+local function bookIndex()
+    local by_whole, by_main, names = {}, {}, {}
+    local index = {}
+    local function among(list, wanted)
+        for _, book in ipairs(list or {}) do
+            if shareAName(wanted, names[book]) then return book end
         end
+    end
+    function index.find(title, authors)
+        local whole, main = titleForms(title)
+        if UNTITLED[whole] then return nil end
+        local wanted = namesOf(authors)
+        local book = among(by_whole[whole], wanted) or among(by_whole[main], wanted) or among(by_main[whole], wanted)
+        if book then names[book] = names[book] or wanted end
+        return book
+    end
+    function index.add(book, title, authors)
+        local whole, main = titleForms(title)
+        names[book] = namesOf(authors)
+        if UNTITLED[whole] then return end
+        by_whole[whole] = by_whole[whole] or {}
+        table.insert(by_whole[whole], book)
+        by_main[main] = by_main[main] or {}
+        table.insert(by_main[main], book)
+    end
+    return index
+end
+
+--[[
+Finished books by key, each book once: KOReader's and those the imported history finished. A book
+finished in both counts at Amazon's date, as a converted copy was marked finished the day it was
+converted; one finished twice in the same reader counts at the later date, the read again.
+]]
+local function finishedBooks()
+    local books, index = {}, bookIndex()
+    local function add(key, title, authors, at, source)
+        local same = books[key] or index.find(title, authors)
+        if same then
+            if same.source == source then
+                same.at = math.max(same.at, at)
+            elseif source == "amazon" then
+                same.at, same.source = at, source
+            end
+            return
+        end
+        local book = { title = title, authors = authors, at = at, source = source }
+        books[key] = book
+        index.add(book, title, authors)
+    end
+    for key, book in pairs(finishedInKOReader()) do add(key, book.title, book.authors, book.at, "koreader") end
+    for _, book in ipairs(importedBooks()) do
+        if book.finished_at then add(book.key, book.title, book.authors, book.finished_at, "amazon") end
     end
     return books
 end
@@ -604,15 +698,18 @@ function Streak.keptBooks()
 end
 
 -- This Kindle's books: KOReader's reading, the imported Amazon history's among it, and the finished
--- books. A book in both is one book.
+-- books. A book in both is one book, found as finishedBooks finds them. Reading in untitled books is
+-- one entry, as there's no telling those books apart; each untitled finished book is its own.
 function Streak.localBooks()
-    local books, by_title = {}, {}
+    local books, index, untitled = {}, bookIndex(), nil
     local function add(title, authors, seconds, finished_at)
         title = stringOr(title, "Untitled")
-        local book = by_title[title:lower()]
+        local reading_untitled = not finished_at and UNTITLED[(titleForms(title))]
+        local book = index.find(title, authors) or (reading_untitled and untitled or nil)
         if not book then
             book = { title = title, seconds = 0, finished = false }
-            by_title[title:lower()] = book
+            index.add(book, title, authors)
+            if reading_untitled then untitled = book end
             table.insert(books, book)
         end
         book.authors = book.authors or stringOr(authors, nil)

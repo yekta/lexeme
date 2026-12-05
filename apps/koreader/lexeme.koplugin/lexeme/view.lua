@@ -219,8 +219,15 @@ function View:linger(p)
     local region = Geom:new{ x = p.x, y = p.y, w = p.w, h = p.h }
     local lingering = { pressed = p, untill = time.now() + LINGER }
     self.lingering = lingering
+    local flashes = self.flashes
     UIManager:scheduleIn(time.to_s(LINGER), function()
         if self.lingering == lingering then self.lingering = nil end
+        -- A flashing refresh since drew the whole view plain, and the pressed look within it.
+        local r = self.dimen
+        if self.flashes ~= flashes and self.background and p.x >= r.x and p.y >= r.y
+            and p.x + p.w <= r.x + r.w and p.y + p.h <= r.y + r.h then
+            return
+        end
         if shown(self) then UIManager:setDirty(self:redrawTarget(), "fast", region) end
     end)
 end
@@ -404,7 +411,10 @@ end
 
 -- A flashing refresh draws a new page: what was pressed on the old one isn't there to keep pressed.
 function View:refresh(kind)
-    if kind == "flashui" or kind == "full" then self.lingering = nil end
+    if kind == "flashui" or kind == "full" then
+        self.lingering = nil
+        self.flashes = (self.flashes or 0) + 1
+    end
     UIManager:setDirty(self, kind or "ui", self.dimen)
 end
 

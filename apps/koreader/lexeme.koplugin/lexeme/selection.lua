@@ -297,7 +297,6 @@ end
 function Selection:openMore(right, top)
     local hl = self.ui.highlight
     local items = {
-        { text = "Add to Lexeme", callback = function() self:addToLexeme() end },
         {
             text = "Copy",
             callback = function()
@@ -312,6 +311,12 @@ function Selection:openMore(right, top)
         { text = "Wikipedia", callback = function() self:lookupWikipedia() end },
         { text = "Search in book", callback = function() self:searchInBook() end },
     }
+    -- Add to Lexeme only does something once the Kindle is connected to Lexeme (or the toolbar
+    -- shows it, set so in Settings > Dictionaries); otherwise the word would wait for a sync that
+    -- never comes.
+    if require("lexeme/sync").isConnected() or Selection.showsAddButton() then
+        table.insert(items, 1, { text = "Add to Lexeme", callback = function() self:addToLexeme() end })
+    end
     Menu:new{ items = items, right = math.min(right, Screen:getWidth() - D.s(20)), top = top }:show()
 end
 

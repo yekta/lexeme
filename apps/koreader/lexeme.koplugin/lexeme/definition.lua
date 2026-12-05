@@ -7,6 +7,8 @@ sections other than the parts of speech.
 local Utf8Proc = require("ffi/utf8proc")
 local util = require("util")
 
+local Languages = require("lexeme/languages")
+
 local Definition = {}
 
 local PARTS_OF_SPEECH = {
@@ -179,17 +181,28 @@ local function closeness(word, result)
 end
 
 -- Each dictionary's closest entries first, and those with nothing to show last; sdcv lists them
--- in the dictionary's own order.
-function Definition.closestFirst(word, results)
+-- in the dictionary's own order. The dictionaries of `lang`, the language being read, come first
+-- when their entry is as close as any other's: a French "père" opens the French dictionary, not
+-- the English one that also lists it.
+function Definition.closestFirst(word, results, lang)
     if not word then return results end
-    local ranked, dict_order = {}, {}
+    local ranked, dict_order, own, others = {}, {}, 4, 4
     for i, result in ipairs(results) do
         local dict = result.dict or ""
         dict_order[dict] = dict_order[dict] or i
-        ranked[i] = { result = result, i = i, dict = dict_order[dict],
+        local item = { result = result, i = i, dict = dict_order[dict], group = 1,
             closeness = shownLength(result) == 0 and 4 or closeness(word, result) }
+        item.is_own = lang ~= nil and Languages.ofDictionary(dict) == lang
+        if item.is_own then own = math.min(own, item.closeness) else others = math.min(others, item.closeness) end
+        ranked[i] = item
+    end
+    if own < 4 and own <= others then
+        for _, item in ipairs(ranked) do
+            if item.is_own then item.group = 0 end
+        end
     end
     table.sort(ranked, function(a, b)
+        if a.group ~= b.group then return a.group < b.group end
         if a.dict ~= b.dict then return a.dict < b.dict end
         if a.closeness ~= b.closeness then return a.closeness < b.closeness end
         return a.i < b.i

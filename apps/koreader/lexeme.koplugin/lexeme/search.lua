@@ -8,6 +8,7 @@ local UIManager = require("ui/uimanager")
 local Books = require("lexeme/books")
 local D = require("lexeme/draw")
 local Keyboard = require("lexeme/keyboard")
+local Languages = require("lexeme/languages")
 local Status = require("lexeme/status")
 local View = require("lexeme/view")
 
@@ -57,18 +58,17 @@ end
 
 local function words(text, into, seen)
     for word in text:gmatch("[%w\128-\255]+") do
-        local lower = word:lower()
-        if not seen[lower] then
-            seen[lower] = true
-            table.insert(into, word)
+        local key = Languages.fold(word)
+        if not seen[key] then
+            seen[key] = true
+            table.insert(into, { word = word, key = key })
         end
     end
 end
 
--- Words from the library (or the book's title) that start with what's being typed.
-function Search:wordSuggestions()
-    local prefix = self.query:match("(%S+)$")
-    if not prefix then return {} end
+-- The library's words, with their case and accents left out; made once per search.
+function Search:wordPool()
+    if self.word_pool then return self.word_pool end
     local pool, seen = {}, {}
     if self.mode == "library" then
         for _, book in ipairs(self.shell.all) do
@@ -76,9 +76,18 @@ function Search:wordSuggestions()
             words(book.authors or "", pool, seen)
         end
     end
-    local lower, matches = prefix:lower(), {}
-    for _, word in ipairs(pool) do
-        if word:lower():sub(1, #lower) == lower and word:lower() ~= lower then table.insert(matches, word) end
+    self.word_pool = pool
+    return pool
+end
+
+-- Words from the library (or the book's title) that start with what's being typed, whatever its
+-- accents: "eco" offers "École".
+function Search:wordSuggestions()
+    local prefix = self.query:match("(%S+)$")
+    if not prefix then return {} end
+    local key, matches = Languages.fold(prefix), {}
+    for _, entry in ipairs(self:wordPool()) do
+        if entry.key:sub(1, #key) == key and entry.key ~= key then table.insert(matches, entry.word) end
     end
     table.sort(matches, function(a, b) return #a < #b end)
     return matches
@@ -120,19 +129,71 @@ function Search:submit()
     self:refresh("flashui")
 end
 
+-- Books whose title or authors hold the query, whatever its case and accents ("ecole", "ÉCOLE"
+-- and "école" find the same books), most recent first. The order and the folded text are made
+-- once per search, not at each key.
 function Search:libraryMatches(query)
-    local q, matches = query:lower(), {}
-    for _, book in ipairs(Books.query(self.shell.all, nil, "recent", true)) do
-        if book.title:lower():find(q, 1, true) or (book.authors or ""):lower():find(q, 1, true) then
-            table.insert(matches, book)
+    local q, matches = Languages.fold(query), {}
+    if not self.recent then
+        self.recent, self.folded = Books.query(self.shell.all, nil, "recent", true), {}
+    end
+    for _, book in ipairs(self.recent) do
+        local folded = self.folded[book]
+        if not folded then
+            folded = { Languages.fold(book.title), Languages.fold(book.authors) }
+            self.folded[book] = folded
         end
+        if folded[1]:find(q, 1, true) or folded[2]:find(q, 1, true) then table.insert(matches, book) end
     end
     return matches
 end
 
+-- KOReader's "Ignore diacritics and accents" search: "pere" finds "père" and a typed "don't"
+-- finds the book's "don’t". Any such folding makes crengine's scan much slower (a search through
+-- Galîz Kahraman on a Paperwhite 5: 35 ms exact, 280 ms folded, growing with the book's length),
+-- so a book whose text has no accents is searched exactly unless the query has an apostrophe or a
+-- letter outside ASCII.
+local FOLDED, EXACT = 0x01FF, 0
+
+-- The text of the page being read, read through the class's own function: the copy KOReader puts
+-- on the document throws away the page bitmap it keeps, and the page would be drawn again.
+local function pageText(document)
+    local ok, text = pcall(function()
+        local page = document:getCurrentPage()
+        local from, to = document:getPageXPointer(page), document:getPageXPointer(page + 1)
+        if not (from and to) then return nil end
+        return require("document/credocument").getTextFromXPointers(document, from, to, false)
+    end)
+    return ok and type(text) == "string" and text or nil
+end
+
+-- Whether the book's text has accents is told by the page being read (é, ç, ş, î: the two-byte
+-- letters of Latin-1 and Latin Extended-A; curly quotes and dashes are other bytes), and on a page
+-- with little text by the book's language, which converted books don't always have right.
+function Search:searchFlags(query)
+    if query:find("'", 1, true) or query:find("[\128-\255]") then return FOLDED end
+    local text = pageText(self.ui.document)
+    if text and #text >= 200 then
+        return text:find("[\195-\197][\128-\191]") and FOLDED or EXACT
+    end
+    local lang = Languages.code(self.ui.doc_props and self.ui.doc_props.language)
+    return lang == "en" and EXACT or FOLDED
+end
+
 function Search:bookMatches(query)
-    local ok, results = pcall(self.ui.document.findAllText, self.ui.document, query, true, 6, 2000, false, 0)
+    local ok, results = pcall(self.ui.document.findAllText, self.ui.document, query, true, 6, 2000, false,
+        self:searchFlags(query))
     return ok and results or {}
+end
+
+-- Where a result is, as the footer counts: its location in location mode, otherwise its page.
+function Search:placeLabel(item)
+    if require("lexeme/footer").mode() == "location" then
+        local Locations = require("lexeme/locations")
+        local location = Locations.ahead(self.ui, item.start)
+        if location then return "Location " .. Locations.format(location) end
+    end
+    return "Page " .. self.ui.bookmark:getBookmarkPageString(item.start)
 end
 
 -- Painting ----------------------------------------------------------------------------
@@ -307,8 +368,7 @@ function Search:paintBookResults(bb, x, y, w, h)
             textWithMatch(bb, x + D.s(57), baseline, line, item.matched_text or "", w - D.s(180))
             baseline = baseline + D.s(44)
         end
-        local page = self.ui.document:getPageFromXPointer(item.start)
-        D.text(bb, x + D.s(57), baseline + D.s(4), D.face("regular", 26), "Page " .. page, D.gray(85))
+        D.text(bb, x + D.s(57), baseline + D.s(4), D.face("regular", 26), self:placeLabel(item), D.gray(85))
         D.rect(bb, x + D.s(39), top + D.s(176), w - D.s(170), D.s(2), D.gray(170))
         self:hit(x, top, w - D.s(110), D.s(180), function()
             self:close()

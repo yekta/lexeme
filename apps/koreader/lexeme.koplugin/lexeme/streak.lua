@@ -429,15 +429,13 @@ end
 local kept_finished
 
 -- The books KOReader finished, by key, as { title, authors, at } in epoch seconds. Kept until a
--- book in the history or its sidecar changes: finding them reads every sidecar.
+-- book in the history or its sidecar changes; then only the sidecars that changed are read.
 local function finishedInKOReader()
     local stamp = finishedStamp()
     if kept_finished and kept_finished.stamp == stamp then return kept_finished.books end
     local books = {}
-    for _, book in ipairs(require("lexeme/reading").books()) do
-        if book.status == "finished" and book.finished_at then
-            books[book.key] = { title = book.title, authors = book.authors, at = math.floor(book.finished_at / 1000) }
-        end
+    for key, book in pairs(require("lexeme/reading").finished()) do
+        books[key] = { title = book.title, authors = book.authors, at = math.floor(book.finished_at / 1000) }
     end
     kept_finished = { stamp = stamp, books = books }
     return books

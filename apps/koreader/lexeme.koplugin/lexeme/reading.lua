@@ -43,6 +43,13 @@ local function status(summary_status)
     return "reading"
 end
 
+local function nonEmpty(value) return type(value) == "string" and value ~= "" and value or nil end
+
+-- A book read to the end counts as read even if nobody marked it.
+local function isFinished(summary, progress)
+    return summary.status == "complete" or (progress or 0) >= 1
+end
+
 -- "2026-11-23 15:20:05" (KOReader's datetime format) as epoch milliseconds.
 local function parseDatetime(text)
     if type(text) ~= "string" then return nil end
@@ -97,26 +104,24 @@ function Reading.books()
                 -- authors put right) in place of the original, as the reader shows it.
                 local props = BookInfo.extendProps(settings:readSetting("doc_props"), file)
                 local summary = settings:readSetting("summary") or {}
-                local function text(value) return type(value) == "string" and value ~= "" and value or nil end
                 -- A book never opened in KOReader has no props yet; the library's copy of its metadata does.
                 local listed = Books.forPath(file)
                 aliases[file:match("([^/]+)%.[^.]+$")] = key
                 local sidecar = DocSettings:findSidecarFile(file)
                 changed_at[key] = sidecar and lfs.attributes(sidecar, "modification") or 0
-                local title = text(props.title) or listed.title
+                local title = nonEmpty(props.title) or listed.title
                 local progress = settings:readSetting("percent_finished")
-                -- A book read to the end counts as read even if nobody marked it.
-                local finished = summary.status == "complete" or (progress or 0) >= 1
+                local finished = isFinished(summary, progress)
                 table.insert(books, {
                     id = Reading.stableId("book:" .. key),
                     key = key,
                     title = title,
-                    authors = text(props.authors) or text(listed.authors),
-                    series = text(props.series),
-                    language = text(props.language),
-                    description = text(props.description),
+                    authors = nonEmpty(props.authors) or nonEmpty(listed.authors),
+                    series = nonEmpty(props.series),
+                    language = nonEmpty(props.language),
+                    description = nonEmpty(props.description),
                     rating = tonumber(summary.rating) and summary.rating >= 1 and math.floor(summary.rating) or nil,
-                    review = text(summary.note),
+                    review = nonEmpty(summary.note),
                     progress = progress,
                     status = finished and "finished" or status(summary.status),
                     pages = settings:readSetting("doc_pages"),
@@ -134,6 +139,58 @@ function Reading.books()
         end
     end
     return books, highlights, aliases, changed_at, located
+end
+
+local function fileStamp(path)
+    local attr = path and lfs.attributes(path)
+    return attr and (path .. "@" .. attr.modification .. ":" .. attr.size) or "-"
+end
+
+-- What Reading.finished needs of each book's settings, kept while they, its edited Book information
+-- and the book's file are unchanged: Home counts finished books after each book closes.
+local finished_parts = {}
+
+-- The books in the history read to the end, by key, with the title, authors and finished_at
+-- Reading.books gives them, reading only the settings that changed.
+function Reading.finished()
+    local finished, seen = {}, {}
+    local BookInfo = require("apps/filemanager/filemanagerbookinfo")
+    for _, entry in ipairs(ReadHistory.hist) do
+        local file = entry.file
+        local attr = file and lfs.attributes(file)
+        local sidecar = attr and attr.mode == "file" and DocSettings:findSidecarFile(file)
+        if sidecar then
+            local stamp = table.concat({ fileStamp(sidecar), fileStamp(DocSettings:findCustomMetadataFile(file)),
+                attr.modification .. ":" .. attr.size }, "|")
+            local part = finished_parts[file]
+            if not (part and part.stamp == stamp) then
+                local settings = DocSettings:open(file)
+                local props = BookInfo.extendProps(settings:readSetting("doc_props"), file)
+                local summary = settings:readSetting("summary") or {}
+                part = {
+                    stamp = stamp,
+                    key = Reading.bookKey(file, settings),
+                    title = nonEmpty(props.title),
+                    authors = nonEmpty(props.authors),
+                    finished = isFinished(summary, settings:readSetting("percent_finished")),
+                    modified = summary.modified,
+                }
+                finished_parts[file] = part
+            end
+            if part.key and not seen[part.key] then
+                seen[part.key] = true
+                if part.finished then
+                    local listed = not (part.title and part.authors) and Books.forPath(file) or {}
+                    finished[part.key] = {
+                        title = part.title or listed.title,
+                        authors = part.authors or nonEmpty(listed.authors),
+                        finished_at = parseDatetime(part.modified) or (entry.time or 0) * 1000,
+                    }
+                end
+            end
+        end
+    end
+    return finished
 end
 
 --[[

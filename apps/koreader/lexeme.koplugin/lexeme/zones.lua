@@ -62,6 +62,16 @@ local function holdOutsideText(ui, ges)
     return ges.pos.x >= Screen:getWidth() - margin or nil
 end
 
+-- Spreading two fingers on the page makes the text a size larger, pinching them a size smaller, as
+-- on the Kindle: one whole size per gesture, the book laid out again once.
+local function pinchSize(ui, larger)
+    local size = Layout.size(ui)
+    local level = larger and math.floor(size) + 1 or math.ceil(size) - 1
+    level = math.max(1, math.min(#Layout.SIZES, level))
+    if level ~= size then Layout.setSize(ui, level) end
+    return true
+end
+
 function Zones.install(ui)
     local back = { ratio_x = 0, ratio_y = 0, ratio_w = BACK_WIDTH, ratio_h = 1 }
     local forward = { ratio_x = BACK_WIDTH, ratio_y = 0, ratio_w = 1 - BACK_WIDTH, ratio_h = 1 }
@@ -105,6 +115,22 @@ function Zones.install(ui)
             handler = function(ges) return holdOutsideText(ui, ges) end,
         },
     })
+    if ui.rolling then
+        ui:registerTouchZones({
+            {
+                id = "lexeme_spread",
+                ges = "spread",
+                screen_zone = EVERYWHERE,
+                handler = function() return pinchSize(ui, true) end,
+            },
+            {
+                id = "lexeme_pinch",
+                ges = "pinch",
+                screen_zone = EVERYWHERE,
+                handler = function() return pinchSize(ui, false) end,
+            },
+        })
+    end
 end
 
 return Zones

@@ -11,6 +11,7 @@ local Background = require("lexeme/background")
 local Button = require("lexeme/button")
 local D = require("lexeme/draw")
 local Status = require("lexeme/status")
+local TitleBar = require("lexeme/titlebar")
 local View = require("lexeme/view")
 
 local Pairing = View:extend{
@@ -88,12 +89,7 @@ function Pairing:paintQr(bb, cx, top, size)
 end
 
 function Pairing:render(bb, x, y, w, h)
-    Status.paint(self, bb, x, y, w)
-    D.icon(bb, "arrow-left", x + D.s(30), y + D.s(131), D.s(53), D.s(53))
-    self:pressable(x, y + D.s(100), D.s(120), D.s(112), function() self:close("flashui") end,
-        { x = x + D.s(7), y = y + D.s(108), w = D.s(101), h = D.s(101) })
-    D.text(bb, x + D.s(139), y + D.s(168), D.face("bold", 34), "Connect to Lexeme")
-    D.rect(bb, x, y + D.s(212), w, D.s(4), D.gray(170))
+    TitleBar.paint(self, bb, x, y, w, { title = "Connect to Lexeme", on_back = function() self:close("flashui") end })
 
     local cx = x + math.floor(w / 2)
     local body = D.face("regular", 32)

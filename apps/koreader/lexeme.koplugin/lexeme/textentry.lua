@@ -3,7 +3,7 @@ local UIManager = require("ui/uimanager")
 
 local D = require("lexeme/draw")
 local Keyboard = require("lexeme/keyboard")
-local Status = require("lexeme/status")
+local TitleBar = require("lexeme/titlebar")
 local View = require("lexeme/view")
 
 local TextEntry = View:extend{
@@ -36,12 +36,7 @@ function TextEntry:done()
 end
 
 function TextEntry:render(bb, x, y, w)
-    Status.paint(self, bb, x, y, w)
-    D.text(bb, x + D.s(66), y + D.s(168), D.face("bold", 34), self.title or "", D.BLACK, w - D.s(250))
-    D.icon(bb, "x", x + D.s(1189), y + D.s(131), D.s(52), D.s(52))
-    self:pressable(x + w - D.s(120), y + D.s(100), D.s(120), D.s(112), function() self:close("flashui") end,
-        { x = x + D.s(1165), y = y + D.s(108), w = D.s(101), h = D.s(101) })
-    D.rect(bb, x, y + D.s(212), w, D.s(4), D.gray(170))
+    TitleBar.paint(self, bb, x, y, w, { title = self.title, on_close = function() self:close("flashui") end })
 
     local field_y = y + D.s(290)
     D.border(bb, x + D.s(66), field_y, w - D.s(132), D.s(100), D.s(2), D.BLACK, D.s(8))

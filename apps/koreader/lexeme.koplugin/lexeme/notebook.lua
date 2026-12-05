@@ -4,7 +4,7 @@ local UIManager = require("ui/uimanager")
 local D = require("lexeme/draw")
 local Menu = require("lexeme/menu")
 local Scrollbar = require("lexeme/scrollbar")
-local Status = require("lexeme/status")
+local TitleBar = require("lexeme/titlebar")
 local View = require("lexeme/view")
 
 local Notebook = View:extend{
@@ -74,13 +74,8 @@ end
 
 function Notebook:render(bb, x, y, w, h)
     self.scrollbar = nil
-    Status.paint(self, bb, x, y, w)
-    D.icon(bb, "arrow-left", x + D.s(30), y + D.s(131), D.s(53), D.s(53))
-    self:pressable(x, y + D.s(100), D.s(120), D.s(112), function() self:close("flashui") end,
-        { x = x + D.s(7), y = y + D.s(108), w = D.s(101), h = D.s(101) })
     local title = self.ui.doc_props and self.ui.doc_props.display_title or ""
-    D.text(bb, x + D.s(139), y + D.s(168), D.face("bold", 34), title, D.BLACK, w - D.s(180))
-    D.rect(bb, x, y + D.s(212), w, D.s(4), D.gray(170))
+    TitleBar.paint(self, bb, x, y, w, { title = title, on_back = function() self:close("flashui") end })
 
     D.icon(bb, "settings-2", x + D.s(28), y + D.s(254), D.s(44), D.s(44))
     if self.filter ~= "all" then

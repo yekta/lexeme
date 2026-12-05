@@ -12,7 +12,7 @@ local Locale = require("lexeme/locale")
 local Locations = require("lexeme/locations")
 local Scrollbar = require("lexeme/scrollbar")
 local Shell = require("lexeme/shell")
-local Status = require("lexeme/status")
+local TitleBar = require("lexeme/titlebar")
 local Streak = require("lexeme/streak")
 local View = require("lexeme/view")
 
@@ -213,12 +213,7 @@ end
 
 function About:render(bb, x, y, w, h)
     self.scrollbar = nil
-    Status.paint(self, bb, x, y, w)
-    D.icon(bb, "arrow-left", x + D.s(30), y + D.s(131), D.s(53), D.s(53))
-    self:pressable(x, y + D.s(100), D.s(120), D.s(112), function() self:close("flashui") end,
-        { x = x + D.s(7), y = y + D.s(108), w = D.s(101), h = D.s(101) })
-    D.text(bb, x + D.s(139), y + D.s(168), D.face("bold", 34), "About this book")
-    D.rect(bb, x, y + D.s(212), w, D.s(4), D.gray(170))
+    TitleBar.paint(self, bb, x, y, w, { title = "About this book", on_back = function() self:close("flashui") end })
 
     local ok, err = pcall(self.paintContent, self, bb, x, y, w, h)
     if not ok then

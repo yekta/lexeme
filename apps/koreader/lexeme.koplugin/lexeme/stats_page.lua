@@ -7,7 +7,7 @@ local NetworkMgr = require("ui/network/manager")
 
 local Background = require("lexeme/background")
 local D = require("lexeme/draw")
-local Status = require("lexeme/status")
+local TitleBar = require("lexeme/titlebar")
 local Streak = require("lexeme/streak")
 local Sync = require("lexeme/sync")
 local View = require("lexeme/view")
@@ -42,12 +42,7 @@ function StatsPage:onSwipe(direction)
 end
 
 function StatsPage:paintHeader(bb, x, y, w, title)
-    Status.paint(self, bb, x, y, w)
-    D.icon(bb, "arrow-left", x + D.s(30), y + D.s(131), D.s(53), D.s(53))
-    self:pressable(x, y + D.s(100), D.s(120), D.s(112), function() self:close("flashui") end,
-        { x = x + D.s(7), y = y + D.s(108), w = D.s(101), h = D.s(101) })
-    D.text(bb, x + D.s(139), y + D.s(168), D.face("bold", 34), title)
-    D.rect(bb, x, y + D.s(212), w, D.s(4), D.gray(170))
+    TitleBar.paint(self, bb, x, y, w, { title = title, on_back = function() self:close("flashui") end })
 end
 
 -- Pill-shaped chips under the title bar, `selected` filled; tapping one calls `on_select(i)`.

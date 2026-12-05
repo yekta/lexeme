@@ -7,7 +7,7 @@ local time = require("ui/time")
 
 local Button = require("lexeme/button")
 local D = require("lexeme/draw")
-local Status = require("lexeme/status")
+local TitleBar = require("lexeme/titlebar")
 local Study = require("lexeme/study")
 local View = require("lexeme/view")
 
@@ -107,19 +107,14 @@ end
 -- Painting -------------------------------------------------------------------------
 
 function StudyScreen:render(bb, x, y, w, h)
-    Status.paint(self, bb, x, y, w)
-    D.icon(bb, "arrow-left", x + D.s(30), y + D.s(131), D.s(53), D.s(53))
-    self:pressable(x, y + D.s(100), D.s(120), D.s(112), function() self:close("flashui") end,
-        { x = x + D.s(7), y = y + D.s(108), w = D.s(101), h = D.s(101) })
     local progress = ""
     if #self.queue > 0 then
         progress = string.format("%d / %d", self.reviewed + 1, self.reviewed + #self.queue)
     end
-    local progress_w = D.width(D.face("regular", 32), progress)
-    D.textRight(bb, x + w - D.s(48), y + D.s(168), D.face("regular", 32), progress)
-    D.text(bb, x + D.s(139), y + D.s(168), D.face("bold", 34), self.deck.name, D.BLACK,
-        w - D.s(139 + 48 + 40) - progress_w)
-    D.rect(bb, x, y + D.s(212), w, D.s(4), D.gray(170))
+    local face = D.nface("regular", 32)
+    D.textRight(bb, x + w - D.px(48), y + D.px(168), face, progress)
+    TitleBar.paint(self, bb, x, y, w, { title = self.deck.name, on_back = function() self:close("flashui") end,
+        right_w = D.px(12 + 40) + D.width(face, progress) })
 
     local card = self:current()
     if not card then return self:paintDone(bb, x, y, w) end

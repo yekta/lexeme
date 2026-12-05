@@ -17,8 +17,10 @@ local Shell = require("lexeme/shell")
 D.setIconDir(plugin_root .. "/icons")
 Layout.setStylesheet(plugin_root .. "/kindle.css")
 Lockscreen.setup()
+require("lexeme/wifi").setup()
 local DEFAULT_SETTINGS = {
-    -- KOReader would otherwise ask in its own dialog before turning Wi-Fi on or off.
+    -- KOReader would otherwise ask in its own dialog before turning Wi-Fi on or off. Lexeme asks
+    -- itself, in Amazon's words, before leaving Airplane mode (lexeme/wifi.lua).
     wifi_enable_action = "turn_on",
     wifi_disable_action = "leave_on",
     -- A hold selects a word a little sooner than KOReader's 500 ms.

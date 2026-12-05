@@ -538,16 +538,6 @@ function Settings:wifiPage()
                     end,
                 },
                 {
-                    title = "Turn on Wi-Fi automatically",
-                    subtitle = "Connect without asking when something needs the internet, like syncing.",
-                    toggle = G_reader_settings:readSetting("wifi_enable_action") == "turn_on",
-                    tap = function()
-                        local auto = G_reader_settings:readSetting("wifi_enable_action") ~= "turn_on"
-                        G_reader_settings:saveSetting("wifi_enable_action", auto and "turn_on" or "prompt")
-                        self:refresh()
-                    end,
-                },
-                {
                     title = "Wi-Fi networks",
                     subtitle = "Manage your Wi-Fi connection.",
                     value = current and current.ssid or nil,

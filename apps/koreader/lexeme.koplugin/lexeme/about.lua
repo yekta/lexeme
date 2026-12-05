@@ -8,6 +8,7 @@ local Books = require("lexeme/books")
 local D = require("lexeme/draw")
 local Footer = require("lexeme/footer")
 local Languages = require("lexeme/languages")
+local Locale = require("lexeme/locale")
 local Locations = require("lexeme/locations")
 local Scrollbar = require("lexeme/scrollbar")
 local Shell = require("lexeme/shell")
@@ -24,12 +25,12 @@ local TOP, BOTTOM_GAP = 250, 40
 local BOOK_H, SECTION_H, ROW_H, LINE_H, NOTE_LINE_H = 420, 116, 86, 46, 38
 local SIDE = 60
 
--- "Nov 12, 2026"; "Today" and "Yesterday" for the last two days.
+-- "Nov 12, 2026" ("12 Nov 2026" in British English); "Today" and "Yesterday" for the last two days.
 local function dateLabel(time)
     local day = os.date("%Y-%m-%d", time)
     if day == os.date("%Y-%m-%d") then return "Today" end
     if day == os.date("%Y-%m-%d", os.time() - 86400) then return "Yesterday" end
-    return string.format("%s %d, %s", os.date("%b", time), tonumber(os.date("%d", time)), os.date("%Y", time))
+    return Locale.date(time, true)
 end
 
 local function plural(n, one, many)

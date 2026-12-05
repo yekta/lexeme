@@ -1,24 +1,51 @@
 -- The status line at the top of every screen: clock, pull-down handle, Wi-Fi and battery.
 local Device = require("device")
 local NetworkMgr = require("ui/network/manager")
-local lfs = require("libs/libkoreader-lfs")
 
 local Bluetooth = require("lexeme/bluetooth")
 local D = require("lexeme/draw")
 
 local Status = { HEIGHT = 90 }
 
--- Amazon's own status bar icons, used where the Kindle has them.
-local KINDLE_ICONS = "/app/KPPMainApp/res/core/systemStatus/"
 local CONNECTED = 2
-local kindle_icons = {}
 
+-- Amazon's own status bar icons, used where the Kindle has them.
 local function kindleIcon(name)
-    if kindle_icons[name] == nil then
-        local path = KINDLE_ICONS .. name .. ".svg"
-        kindle_icons[name] = lfs.attributes(path, "mode") == "file" and path or false
+    return D.kindleIcon("core/systemStatus/" .. name .. ".svg")
+end
+
+-- Amazon's four Wi-Fi strengths, 0 to 3 arcs, for KOReader's signal quality (0 to 100).
+function Status.wifiLevel(quality)
+    return quality > 50 and 3 or quality > 25 and 2 or quality > 5 and 1 or 0
+end
+
+local WIFI_LEVELS = { [0] = "zero", "one", "two", "three" }
+
+-- Amazon's icon for a network in its list (under D.KINDLE_RES), with a lock when it needs a password.
+function Status.wifiIconFile(quality, locked)
+    return "KPPUIComponents/internal/icons/wifi-" .. WIFI_LEVELS[Status.wifiLevel(quality)]
+        .. (locked and "-locked" or "") .. ".svg"
+end
+
+-- KOReader's quality for each of the 1 to 5 bars Amazon's Wi-Fi service gives a network.
+local BAR_QUALITY = { [0] = 0, 0, 6, 31, 56, 81 }
+local signal = { level = 3, at = -math.huge }
+
+-- How strong the connected network is (0 to 3 arcs), from Amazon's Wi-Fi service ("4/5"), asked at most
+-- once a minute: the status line is drawn far more often than that.
+local function signalLevel()
+    local now = os.time()
+    if now - signal.at < 60 then return signal.level end
+    signal.at = now
+    local ok, lipc = pcall(require, "libopenlipclua")
+    local handle = ok and lipc.open_no_name()
+    if handle then
+        local got, value = pcall(handle.get_string_property, handle, "com.lab126.wifid", "signalStrength")
+        handle:close()
+        local bars = got and type(value) == "string" and tonumber(value:match("^(%d+)/"))
+        if bars then signal.level = Status.wifiLevel(BAR_QUALITY[bars] or 100) end
     end
-    return kindle_icons[name] or nil
+    return signal.level
 end
 
 -- The name the Kindle was registered with ("Y's Kindle"), or "Kindle".
@@ -101,10 +128,17 @@ function Status.paint(view, bb, x, y, w, on_handle)
     end
     local speaker = bluetooth == CONNECTED and kindleIcon("Volume")
     if speaker then D.icon(bb, speaker, x + w - D.px(337.5), y + D.px(33), D.px(37), D.px(37)) end
-    if NetworkMgr:isConnected() then
-        D.icon(bb, "status-wifi", x + w - D.px(216), y + D.px(33), D.px(44), D.px(34))
-    elseif NetworkMgr:isWifiOn() then
-        D.icon(bb, "wifi-off", x + w - D.px(216), y + D.px(30), D.px(44), D.px(44))
+    -- In the Wi-Fi icon's place: the strength while connected, Amazon's crossed-out Wi-Fi while not, and
+    -- its aeroplane in airplane mode (Wi-Fi off).
+    if not NetworkMgr:isWifiOn() then
+        local plane = kindleIcon("AirplaneMode")
+        if plane then D.icon(bb, plane, x + w - D.px(212.5), y + D.px(31.5), D.px(37), D.px(37)) end
+    elseif NetworkMgr:isConnected() then
+        local arcs = signalLevel()
+        D.icon(bb, arcs == 3 and "status-wifi" or "status-wifi-" .. arcs, x + w - D.px(216), y + D.px(33),
+            D.px(44), D.px(34))
+    else
+        D.icon(bb, kindleIcon("WirelessNone") or "wifi-off", x + w - D.px(216), y + D.px(30), D.px(44), D.px(44))
     end
     return D.px(Status.HEIGHT)
 end

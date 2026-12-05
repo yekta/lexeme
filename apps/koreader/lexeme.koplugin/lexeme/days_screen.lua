@@ -5,6 +5,7 @@ Home's This week opens it; it counts what Home counts.
 local UIManager = require("ui/uimanager")
 
 local D = require("lexeme/draw")
+local Locale = require("lexeme/locale")
 local StatsPage = require("lexeme/stats_page")
 local Streak = require("lexeme/streak")
 
@@ -53,7 +54,7 @@ local function dayLabel(days, i)
     local noon = noonOf(days[i].day)
     if #days <= 7 then return os.date("%a", noon) end
     if (#days - i) % 7 ~= 0 then return nil end
-    return os.date("%b ", noon) .. tonumber(os.date("%d", noon))
+    return Locale.date(noon)
 end
 
 local function dayBars(days)

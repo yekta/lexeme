@@ -48,7 +48,9 @@ plugins_disabled.externalkeyboard = true
 G_reader_settings:saveSetting("plugins_disabled", plugins_disabled)
 require("lexeme/engine").install()
 -- KOReader writes its settings to disk only when a book closes, the Kindle sleeps or it exits, so a
--- crash or a kill lost every change since. Each change is written on the next tick instead.
+-- crash or a kill lost every change since. Each change is written on the next tick instead; only
+-- where Home was left (its tab, the Library's page) waits for KOReader's writes or another change.
+local HOME_PLACE = { lexeme_tab = true, lexeme_library_page = true }
 local function saveSettingsAtOnce(settings)
     local function flush() settings:flush() end
     local function changed()
@@ -57,7 +59,9 @@ local function saveSettingsAtOnce(settings)
     end
     local save, delete = settings.saveSetting, settings.delSetting
     function settings:saveSetting(key, value)
-        if type(value) == "table" or self.data[key] ~= value then changed() end
+        if not HOME_PLACE[key] and (type(value) == "table" or self.data[key] ~= value) then
+            changed()
+        end
         return save(self, key, value)
     end
     function settings:delSetting(key)

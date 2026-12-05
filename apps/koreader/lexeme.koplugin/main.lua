@@ -108,14 +108,16 @@ local BIG_BOOK_BYTES = 8 * 1024 * 1024
 -- The Kindle's FreeType never kerns, and errors when asked before a font has drawn a glyph,
 -- which KOReader's text drawing treats as fatal. Its UI text isn't kerned anyway.
 local RenderText = require("ui/rendertext")
-local KERNING_ARGUMENT = { getSubTextByWidth = 4, sizeUtf8Text = 5, renderUtf8Text = 6 }
-for name, position in pairs(KERNING_ARGUMENT) do
-    local draw = RenderText[name]
-    RenderText[name] = function(self, ...)
-        local args = { n = select("#", ...), ... }
-        args[position] = false
-        return draw(self, unpack(args, 1, math.max(args.n, position)))
-    end
+local getSubTextByWidth, sizeUtf8Text, renderUtf8Text =
+    RenderText.getSubTextByWidth, RenderText.sizeUtf8Text, RenderText.renderUtf8Text
+RenderText.getSubTextByWidth = function(self, text, face, width, _, ...)
+    return getSubTextByWidth(self, text, face, width, false, ...)
+end
+RenderText.sizeUtf8Text = function(self, x, width, face, text, _, ...)
+    return sizeUtf8Text(self, x, width, face, text, false, ...)
+end
+RenderText.renderUtf8Text = function(self, dest_bb, x, baseline, face, text, _, ...)
+    return renderUtf8Text(self, dest_bb, x, baseline, face, text, false, ...)
 end
 
 local Lexeme = WidgetContainer:extend{

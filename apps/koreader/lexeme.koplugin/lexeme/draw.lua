@@ -128,11 +128,13 @@ end
 
 function D.text(bb, x, baseline, face, text, color, max_w)
     text = D.fit(face, text, max_w)
-    RenderText:renderUtf8Text(bb, x, baseline, face, text, true, false, color or D.BLACK)
+    local width = RenderText:renderUtf8Text(bb, x, baseline, face, text, true, false, color or D.BLACK)
     if face.lexeme_double then
         RenderText:renderUtf8Text(bb, x + 1, baseline, face, text, true, false, color or D.BLACK)
     end
-    return D.width(face, text)
+    -- Drawing gives the width, but stops counting at the buffer's edge.
+    if width >= bb:getWidth() - x then return D.width(face, text) end
+    return face.lexeme_double and width + 1 or width
 end
 
 function D.textRight(bb, right, baseline, face, text, color)

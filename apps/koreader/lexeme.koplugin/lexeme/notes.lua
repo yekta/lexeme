@@ -9,12 +9,15 @@ Links in the text, as the Kindle's reader follows them:
 - "Go to footnotes" follows the link the same way, and points at the note with a black triangle and
   its number shown inverted.
 - A long press on a note's number doesn't select it.
+- In a PDF, a link to another page is followed with the same bar ("Back to page 12"), and a web link
+  opens the External Link card at once, without KOReader's box flashed round the link first.
 
 Which notes open in the sheet follows Amazon's reader: notes the book marks as footnotes or endnotes
 (epub:type, as Amazon's conversion writes them) open there, titled "Footnote" either way; other links
 are followed.
 ]]
 local Blitbuffer = require("ffi/blitbuffer")
+local Event = require("ui/event")
 local Geom = require("ui/geometry")
 local Screen = require("device").screen
 local UIManager = require("ui/uimanager")
@@ -26,7 +29,7 @@ local View = require("lexeme/view")
 
 local Notes = {}
 
--- Per book: { bar = { origin = xp }, target = { page, box } }.
+-- Per book: { bar = { origin = xp, or a page number in a PDF }, target = { page, box } }.
 local states = setmetatable({}, { __mode = "k" })
 
 local function state(ui)
@@ -257,6 +260,14 @@ function Notes.follow(ui, target, point)
     UIManager:setDirty(ui.dialog, "ui")
 end
 
+-- Follows a link to `page` in a PDF, as Notes.follow does in a book.
+function Notes.followPage(ui, page)
+    local s = state(ui)
+    s.bar, s.target = { origin = ui.paging.current_page }, nil
+    ui:handleEvent(Event:new("GotoPage", page))
+    UIManager:setDirty(ui.dialog, "ui")
+end
+
 function Notes.barActive(ui)
     return state(ui).bar ~= nil
 end
@@ -265,7 +276,10 @@ local function closeBar(ui, go_back)
     local s = state(ui)
     local bar = s.bar
     s.bar, s.target = nil, nil
-    if go_back and bar then
+    if go_back and bar and ui.paging then
+        ui:handleEvent(Event:new("GotoPage", bar.origin))
+        UIManager:setDirty(ui.dialog, "ui")
+    elseif go_back and bar then
         Back.follow(ui, bar.origin)
         UIManager:setDirty(ui.dialog, "ui")
     else
@@ -284,7 +298,7 @@ function Notes.paintBar(bb, ui)
     D.rect(bb, 0, strip.y, w, D.px(4))
     local face = D.nface("bold", 37)
     local baseline, underline = D.bottom(h, 1606), D.bottom(h, 1616)
-    local back = "Back to " .. Back.label(ui, bar.origin, false)
+    local back = "Back to " .. (ui.paging and "page " .. bar.origin or Back.label(ui, bar.origin, false))
     local back_w = D.text(bb, D.px(56), baseline, face, back)
     D.rect(bb, D.px(56), underline, back_w + D.px(1), D.px(4))
     local stay = "Stay here"
@@ -345,30 +359,8 @@ function Notes.showExternalLink(url)
     }:show()
 end
 
-function Notes.install(ui)
-    ui.link.onGoToExternalLink = function(_, url)
-        Notes.showExternalLink(url)
-        return true
-    end
-    if not ui.rolling then return end
-    ui.view:registerViewModule("lexeme_note_target", Target:new{ ui = ui })
-
-    local show_link_box = ui.link.showLinkBox
-    ui.link.showLinkBox = function(link_module, link, allow_footnote_popup)
-        local doc = ui.document
-        if not (link and link.xpointer and link.xpointer ~= "" and doc:isXPointerInDocument(link.xpointer)) then
-            return show_link_box(link_module, link, allow_footnote_popup)
-        end
-        if Notes.kind(ui, link.xpointer) then
-            local ok, shown = pcall(Notes.showSheet, ui, link)
-            if not ok then logger.warn("Lexeme: footnote sheet", shown) end
-            if ok and shown then return true end
-        end
-        Notes.follow(ui, link.xpointer)
-        return true
-    end
-
-    -- A tap on the bar: its left half goes back, its right half stays.
+-- A tap on the bar: its left half goes back, its right half stays.
+local function installBarTap(ui)
     local strip = barStrip()
     local h = Screen:getHeight()
     ui:registerTouchZones({
@@ -389,6 +381,47 @@ function Notes.install(ui)
             },
         },
     })
+end
+
+function Notes.install(ui)
+    ui.link.onGoToExternalLink = function(_, url)
+        Notes.showExternalLink(url)
+        return true
+    end
+    local show_link_box = ui.link.showLinkBox
+    if ui.paging then
+        ui.link.showLinkBox = function(link_module, link, ...)
+            local target = link and link.lbox and link.link
+            if target and target.page then
+                Notes.followPage(ui, target.page + 1)
+                return true
+            end
+            if target and target.uri then
+                Notes.showExternalLink(target.uri)
+                return true
+            end
+            return show_link_box(link_module, link, ...)
+        end
+        return installBarTap(ui)
+    end
+    if not ui.rolling then return end
+    ui.view:registerViewModule("lexeme_note_target", Target:new{ ui = ui })
+
+    ui.link.showLinkBox = function(link_module, link, allow_footnote_popup)
+        local doc = ui.document
+        if not (link and link.xpointer and link.xpointer ~= "" and doc:isXPointerInDocument(link.xpointer)) then
+            return show_link_box(link_module, link, allow_footnote_popup)
+        end
+        if Notes.kind(ui, link.xpointer) then
+            local ok, shown = pcall(Notes.showSheet, ui, link)
+            if not ok then logger.warn("Lexeme: footnote sheet", shown) end
+            if ok and shown then return true end
+        end
+        Notes.follow(ui, link.xpointer)
+        return true
+    end
+
+    installBarTap(ui)
 
     local on_hold = ui.highlight.onHold
     ui.highlight.onHold = function(highlight, arg, ges)

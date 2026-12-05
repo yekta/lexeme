@@ -66,6 +66,26 @@ local function showEndOfBook(ui)
     return true
 end
 
+-- A saved highlight's boxes on the screen, and its boxes as a selection keeps them (on the screen in
+-- a book, on the page in a PDF); nil for one that can't be shown.
+local function highlightBoxes(ui, item)
+    if not (item and item.pos0 and item.pos1) then return nil end
+    if ui.rolling then
+        local boxes = ui.document:getScreenBoxesFromPositions(item.pos0, item.pos1, true)
+        return boxes, boxes
+    end
+    local page = ui.paging and item.pos0.page
+    local page_boxes = page and ui.document:getPageBoxesFromPositions(page, item.pos0, item.pos1)
+    if not (page_boxes and #page_boxes > 0) then return nil end
+    local boxes = {}
+    for _, box in ipairs(page_boxes) do
+        local on_screen = ui.view:pageToScreenTransform(page, box)
+        if on_screen then table.insert(boxes, on_screen) end
+    end
+    if #boxes == 0 then return nil end
+    return boxes, page_boxes
+end
+
 function Reader.install(ui)
     local footer = ui.view.footer
     footer:disableFooter()
@@ -209,14 +229,14 @@ function Reader.install(ui)
         return true
     end
     -- Tapping a highlight selects all of it, with the toolbar acting on that highlight;
-    -- a highlighted word also opens the dictionary, as on a Kindle.
+    -- a highlighted word also opens the dictionary, as on a Kindle. In a PDF too.
     local choose_highlight = ui.highlight.showChooseHighlightDialog
     ui.highlight.showChooseHighlightDialog = function(highlight, indices)
         local index = indices[#indices]
         local item = ui.annotation.annotations[index]
-        if not (ui.rolling and item and item.pos0 and item.pos1) then return choose_highlight(highlight, indices) end
-        local boxes = ui.document:getScreenBoxesFromPositions(item.pos0, item.pos1, true)
-        highlight.selected_text = { text = item.text, pos0 = item.pos0, pos1 = item.pos1, sboxes = boxes }
+        local boxes, selected_boxes = highlightBoxes(ui, item)
+        if not boxes then return choose_highlight(highlight, indices) end
+        highlight.selected_text = { text = item.text, pos0 = item.pos0, pos1 = item.pos1, sboxes = selected_boxes }
         local word = util.cleanupSelectedText(item.text)
         if word ~= "" and not word:find("%s") then
             highlight.lexeme_tapped_index = index

@@ -49,10 +49,11 @@ function Toast:spinnerBox()
     return self.region.x + D.s(48), self.region.y + math.floor((self.region.h - size) / 2), size, size
 end
 
-function Toast.show(text)
+-- Up for `seconds` (2 unless given).
+function Toast.show(text, seconds)
     local toast = Toast:new{ text = text }
     UIManager:show(toast, "ui")
-    UIManager:scheduleIn(2, function() UIManager:close(toast, "ui", toast.dimen) end)
+    UIManager:scheduleIn(seconds or 2, function() UIManager:close(toast, "ui", toast.dimen) end)
 end
 
 -- Stays up with its spinner turning while what comes next blocks; returns a function that closes it.

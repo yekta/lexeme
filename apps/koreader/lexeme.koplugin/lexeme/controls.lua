@@ -35,16 +35,21 @@ function C.slider(view, bb, opts)
         D.textCenter(bb, kx, cy - math.floor(knob / 2) - D.s(17), D.face("regular", 29), tostring(value))
     end
     if opts.buttons then
-        local minus_x, plus_x, size = x0 - D.s(107), x1 + D.s(78), D.s(33)
-        D.rect(bb, minus_x, cy - D.s(1), size, D.s(3))
-        D.rect(bb, plus_x, cy - D.s(1), size, D.s(3))
-        D.rect(bb, plus_x + D.s(15), cy - D.s(16), D.s(3), size)
+        -- `buttons` may be a table giving the - and + geometry: how far the - starts before the track and
+        -- the + after it, their size and their stroke.
+        local b = type(opts.buttons) == "table" and opts.buttons or {}
+        local size, stroke = b.size or D.s(33), b.stroke or D.s(3)
+        local minus_x, plus_x = x0 - (b.minus_at or D.s(107)), x1 + (b.plus_at or D.s(78))
+        local bar_y, half = cy - math.floor(stroke / 2), math.floor(size / 2)
+        D.rect(bb, minus_x, bar_y, size, stroke)
+        D.rect(bb, plus_x, bar_y, size, stroke)
+        D.rect(bb, plus_x + math.floor((size - stroke) / 2), bar_y + math.floor(stroke / 2) - half, stroke, size)
         view:pressable(minus_x - D.s(30), cy - D.s(50), D.s(84), D.s(100), function()
             if opts.value > opts.min then opts.on_change(math.max(opts.min, opts.value - step)) end
-        end, D.around(minus_x + D.s(16), cy, D.s(94), D.s(94)))
+        end, D.around(minus_x + half, cy, D.s(94), D.s(94)))
         view:pressable(plus_x - D.s(30), cy - D.s(50), D.s(84), D.s(100), function()
             if opts.value < opts.max then opts.on_change(math.min(opts.max, opts.value + step)) end
-        end, D.around(plus_x + D.s(16), cy, D.s(94), D.s(94)))
+        end, D.around(plus_x + half, cy, D.s(94), D.s(94)))
     end
     local function valueAt(pos)
         local f = math.max(0, math.min(1, (pos.x - x0) / (x1 - x0)))

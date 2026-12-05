@@ -14,6 +14,7 @@ local ReaderOptions = require("lexeme/reader_options")
 local Rows = require("lexeme/rows")
 local Scrollbar = require("lexeme/scrollbar")
 local Status = require("lexeme/status")
+local TitleBar = require("lexeme/titlebar")
 local View = require("lexeme/view")
 local Words = require("lexeme/words")
 
@@ -1038,49 +1039,40 @@ end
 
 function Settings:render(bb, x, y, w, h)
     self.scrollbar = nil
-    Status.paint(self, bb, x, y, w)
     local page = self:current()
-    local is_root = #self.stack == 1
-    local title_x = x + D.s(66)
-    if not is_root then
-        D.icon(bb, "arrow-left", x + D.s(30), y + D.s(131), D.s(53), D.s(53))
-        self:pressable(x, y + D.s(100), D.s(120), D.s(112), function() self:pop() end,
-            { x = x + D.s(7), y = y + D.s(108), w = D.s(101), h = D.s(101) })
-        title_x = x + D.s(139)
-    end
-    D.text(bb, title_x, y + D.s(168), D.face("bold", 34), page.title, D.BLACK, w - D.s(400))
-    D.icon(bb, "x", x + D.s(1189), y + D.s(131), D.s(52), D.s(52))
-    self:pressable(x + w - D.s(120), y + D.s(100), D.s(120), D.s(112), function() self:close("flashui") end,
-        { x = x + D.s(1165), y = y + D.s(108), w = D.s(101), h = D.s(101) })
-    D.rect(bb, x, y + D.s(212), w, D.s(4), D.gray(170))
+    TitleBar.paint(self, bb, x, y, w, { title = page.title, on_close = function() self:close("flashui") end,
+        on_back = #self.stack > 1 and function() self:pop() end or nil })
 
-    local top = y + D.s(216)
+    -- Rows start under the title bar's top as Amazon's do, with its rule over their first pixels.
+    local top = y + D.px(212)
     if page.intro then
-        D.text(bb, x + D.s(36), top + D.s(60), D.face("regular", 32), page.intro)
-        top = top + D.s(80)
+        D.text(bb, x + D.px(36), top + D.px(64), D.nface("regular", 32), page.intro)
+        top = top + D.px(84)
     end
-    local bottom = y + h - (page.note and D.s(150) or D.s(30))
+    local bottom = y + h - D.px(page.note and 150 or 30)
     local rows = page.rows()
-    local screens = Scrollbar.screens(#rows, function(i) return Rows.height(rows[i], w, page.icons) end,
-        bottom - top)
+    local screens = Scrollbar.screens(#rows,
+        function(i) return Rows.height(rows[i], w, page.icons, Rows.SETTINGS) end, bottom - top)
     self.screen_count = #screens
     self.screen = math.min(self.screen, #screens)
     local shown = screens[self.screen]
     for i = shown.first, shown.last do
-        local row_h = Rows.height(rows[i], w, page.icons)
-        Rows.paint(self, bb, x, top, w, row_h, rows[i], page.icons)
+        local row_h = Rows.height(rows[i], w, page.icons, Rows.SETTINGS)
+        Rows.paint(self, bb, x, top, w, row_h, rows[i], page.icons, Rows.SETTINGS)
         top = top + row_h
     end
     if #screens > 1 then
-        Scrollbar.paint(self, bb, x + w, y + D.s(216), bottom, { at = self.screen, last = self.screen,
+        Scrollbar.paint(self, bb, x + w, y + D.px(216), bottom, { at = self.screen, last = self.screen,
             count = #screens, go = function(screen) self:showScreen(screen) end })
     end
     if page.note then
-        local note_top = y + h - D.s(120)
-        D.icon(bb, "circle-help", x + D.s(46), note_top - D.s(4), D.s(44), D.s(44))
-        local lines = D.wrap(D.face("regular", 28), page.note, w - D.s(200), 2)
-        for i, line in ipairs(lines) do
-            D.text(bb, x + D.s(130), note_top + D.s(24) + (i - 1) * D.s(38), D.face("regular", 28), line)
+        -- As Amazon's: its help icon left of two lines of text, near the bottom.
+        local size = D.px(42)
+        D.icon(bb, D.kindleIcon("KPPUIComponents/internal/icons/help-outlined.svg", "circle-help"),
+            x + D.px(86) - math.floor(size / 2), y + h - D.px(73) - math.floor(size / 2), size, size)
+        local face = D.nface("regular", 29)
+        for i, line in ipairs(D.wrap(face, page.note, w - D.px(137 + 36), 2)) do
+            D.text(bb, x + D.px(137), y + h - D.px(81) + (i - 1) * D.px(36), face, line)
         end
     end
 end

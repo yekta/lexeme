@@ -6,6 +6,7 @@ connected, otherwise this Kindle's.
 local UIManager = require("ui/uimanager")
 
 local D = require("lexeme/draw")
+local Locale = require("lexeme/locale")
 local Scrollbar = require("lexeme/scrollbar")
 local StatsPage = require("lexeme/stats_page")
 local Streak = require("lexeme/streak")
@@ -24,9 +25,9 @@ local function count(n)
     return string.format("%d %s", n, n == 1 and "book" or "books")
 end
 
--- "Nov 12, 2026"
+-- "Nov 12, 2026", or "12 Nov 2026" in British English.
 local function dateLabel(time)
-    return string.format("%s %d, %s", os.date("%b", time), tonumber(os.date("%d", time)), os.date("%Y", time))
+    return Locale.date(time, true)
 end
 
 function BooksScreen:init()

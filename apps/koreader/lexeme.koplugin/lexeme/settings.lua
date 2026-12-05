@@ -9,6 +9,7 @@ local util = require("util")
 local Bluetooth = require("lexeme/bluetooth")
 local D = require("lexeme/draw")
 local Footer = require("lexeme/footer")
+local Locale = require("lexeme/locale")
 local ReaderOptions = require("lexeme/reader_options")
 local Rows = require("lexeme/rows")
 local Scrollbar = require("lexeme/scrollbar")
@@ -48,16 +49,25 @@ local function wifiTitle()
     return Bluetooth.available() and "Wi-Fi and Bluetooth" or "Wi-Fi"
 end
 
+-- Amazon's icon for a page its own Settings has too, where the Kindle has the file; else Lexeme's.
+local function settingIcon(name, fallback)
+    return D.kindleIcon("KPPUISetting/" .. name .. ".svg", fallback)
+end
+
 function Settings:rootPage()
     return {
         title = "Settings",
         icons = true,
         rows = function()
             return {
-                { icon = "wifi", title = wifiTitle(), page = function() return self:wifiPage() end },
-                { icon = "tablet", title = "Device options", page = function() return self:devicePage() end },
-                { icon = "sun", title = "Screen and brightness", page = function() return self:screenPage() end },
+                { icon = settingIcon("Wifi", "wifi"), title = wifiTitle(),
+                  page = function() return self:wifiPage() end },
+                { icon = settingIcon("Device", "tablet"), title = "Device options",
+                  page = function() return self:devicePage() end },
+                { icon = settingIcon("Display", "sun"), title = "Screen and brightness",
+                  page = function() return self:screenPage() end },
                 { icon = "book-open-text", title = "Reading options", page = function() return self:readingPage() end },
+                -- Amazon's Library.svg is drawn with a mask, which KOReader's renderer fills in solid.
                 { icon = "book-open", title = "Home and library", page = function() return self:libraryPage() end },
                 { icon = "languages", title = "Dictionaries", page = function() return self:dictionariesPage() end },
                 { icon = "blocks", title = "Integrations", page = function() return self:integrationsPage() end },
@@ -313,7 +323,7 @@ local function syncedLabel()
     local at = require("lexeme/sync").lastSyncedAt()
     if not at then return "Never" end
     if os.date("%Y-%m-%d", at) == os.date("%Y-%m-%d") then return "Today, " .. Status.clock(at) end
-    return os.date("%b ", at) .. tonumber(os.date("%d", at))
+    return Locale.date(at)
 end
 
 local function syncSubtitle()
@@ -519,7 +529,7 @@ function Settings:wifiPage()
             local current = on and NetworkMgr:isConnected() and NetworkMgr:getCurrentNetwork()
             local rows = {
                 {
-                    title = "Airplane mode",
+                    title = Locale.airplaneMode(),
                     subtitle = "Disable all network connections.",
                     toggle = not on,
                     tap = function()
@@ -593,9 +603,10 @@ function Settings:wifiPage()
             end
             return rows
         end,
-        note = (Bluetooth.available() and "You can also toggle airplane mode and Bluetooth"
-            or "You can also toggle airplane mode") .. " in Quick Actions by tapping or swiping on the arrow at the "
-            .. "top of your screen.",
+        -- Amazon's British text capitalises it here: "toggle Aeroplane mode".
+        note = "You can also toggle " .. (Locale.british() and "Aeroplane mode" or "airplane mode")
+            .. (Bluetooth.available() and " and Bluetooth" or "") .. " in Quick Actions by tapping or swiping on the "
+            .. "arrow at the top of your screen.",
     }
 end
 
@@ -657,12 +668,15 @@ function Settings:networksPage()
         for _, network in ipairs(page.networks) do
             if network.ssid then
                 local quality = network.signal_quality or 0
+                local locked = network.flags and network.flags ~= "" and network.flags ~= "NONE"
+                -- Amazon's icons have the lock drawn in; Lexeme's get it added.
+                local amazon = D.kindleIcon(Status.wifiIconFile(quality, locked))
                 local icon = quality > 50 and "wifi" or quality > 25 and "wifi-high" or quality > 5 and "wifi-low"
                     or "wifi-zero"
                 table.insert(rows, {
                     network = network,
-                    icon = quality > 25 and icon or icon .. "-gray",
-                    locked = network.flags and network.flags ~= "" and network.flags ~= "NONE",
+                    icon = amazon or (quality > 25 and icon or icon .. "-gray"),
+                    locked = locked and not amazon,
                     title = network.ssid,
                     check = network.connected,
                     tap = function() self:connect(network) end,

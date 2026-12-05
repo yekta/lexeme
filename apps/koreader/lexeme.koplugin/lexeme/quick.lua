@@ -7,6 +7,7 @@ local UIManager = require("ui/uimanager")
 local Bluetooth = require("lexeme/bluetooth")
 local C = require("lexeme/controls")
 local D = require("lexeme/draw")
+local Locale = require("lexeme/locale")
 local Menu = require("lexeme/menu")
 local NumberEntry = require("lexeme/numberentry")
 local Status = require("lexeme/status")
@@ -30,15 +31,34 @@ function Quick:init()
     self.name = Status.deviceName()
 end
 
-local function dateLine()
-    return Status.clock() .. "  •  " .. os.date("%b ") .. tonumber(os.date("%d")) .. os.date(", %Y")
+-- "13:39 ● 27 Nov 2026": Amazon's dot is as wide as four fifths of the digits are tall, with a gap as
+-- wide on each side, centred on them.
+local function paintDateLine(bb, x, baseline)
+    local face = D.face("regular", 32)
+    local dot = D.s(16)
+    local dot_x = x + D.text(bb, x, baseline, face, Status.clock()) + dot
+    D.roundRect(bb, dot_x, baseline - D.s(18), dot, dot, D.BLACK, math.floor(dot / 2))
+    D.text(bb, dot_x + 2 * dot, baseline, face, Locale.date(nil, true))
 end
 
-function Quick:button(bb, cx, cy, icon, label, on, on_tap)
+-- `kindle` names Amazon's own drawing of the button, circle and all (KPPUIQuickSettings/Sync-Off.svg
+-- for "Sync"), used where the Kindle has it; otherwise it's Lexeme's circle with `icon` in it. A button
+-- Amazon doesn't have (the timer) is a whole drawing of Lexeme's in Amazon's style, `icon`-on or -off.
+function Quick:button(bb, cx, cy, icon, kindle, label, on, on_tap)
     local size = D.s(101)
-    D.icon(bb, on and "circle-button-on" or "circle-button", cx - math.floor(size / 2), cy - math.floor(size / 2),
-        size, size)
-    D.icon(bb, on and icon .. "-white" or icon, cx - D.s(26), cy - D.s(26), D.s(52), D.s(52))
+    local left, top = cx - math.floor(size / 2), cy - math.floor(size / 2)
+    local whole
+    if kindle then
+        whole = D.kindleIcon("KPPUIQuickSettings/" .. kindle .. (on and "-On" or "-Off") .. ".svg")
+    else
+        whole = icon .. (on and "-on" or "-off")
+    end
+    if whole then
+        D.icon(bb, whole, left, top, size, size)
+    else
+        D.icon(bb, on and "circle-button-on" or "circle-button", left, top, size, size)
+        D.icon(bb, on and icon .. "-white" or icon, cx - D.s(26), cy - D.s(26), D.s(52), D.s(52))
+    end
     D.textCenter(bb, cx, cy + D.s(100), D.face("regular", 32), label)
     self:pressable(cx - D.s(127), cy - D.s(60), D.s(254), D.s(180), on_tap,
         D.around(cx, cy, D.s(95), D.s(95), { radius = D.s(48) }))
@@ -62,7 +82,7 @@ function Quick:render(bb, x, y, w, h)
     local level = power:getCapacity()
     Status.paintBattery(bb, x + w - D.s(94), y + D.s(47), level, power:isCharging())
     D.textRight(bb, x + w - D.s(111), y + D.s(71), D.face("regular", 34), level .. "%")
-    D.text(bb, x + D.s(40), y + D.s(129), D.face("regular", 32), dateLine())
+    paintDateLine(bb, x + D.s(40), y + D.s(129))
 
     -- Button centres: one row of five, or Amazon's two rows of three.
     local spots = two_rows and {
@@ -77,37 +97,37 @@ function Quick:render(bb, x, y, w, h)
 
     local airplane = not NetworkMgr:isWifiOn()
     local ax, ay = spot()
-    self:button(bb, ax, ay, "plane", airplane and "On" or "Off", airplane, function()
+    self:button(bb, ax, ay, "plane", "Airplane", airplane and "On" or "Off", airplane, function()
         if airplane then NetworkMgr:toggleWifiOn() else NetworkMgr:toggleWifiOff() end
         UIManager:scheduleIn(1, function() self:refresh() end)
     end)
     if two_rows then
         local bluetooth = Bluetooth.isOn()
         local bx, by = spot()
-        self:button(bb, bx, by, "bluetooth", bluetooth and "On" or "Off", bluetooth, function()
+        self:button(bb, bx, by, "bluetooth", "Bluetooth", bluetooth and "On" or "Off", bluetooth, function()
             Bluetooth.setOn(not bluetooth)
             UIManager:scheduleIn(2, function() self:refresh() end)
         end)
     end
     local night = G_reader_settings:isTrue("night_mode")
     local nx, ny = spot()
-    self:button(bb, nx, ny, "contrast", "Dark mode", night, function()
+    self:button(bb, nx, ny, "contrast", "Darkmode", "Dark Mode", night, function()
         UIManager:broadcastEvent(Event:new("ToggleNightMode"))
         self:refresh("full")
     end)
     local sx, sy = spot()
-    self:button(bb, sx, sy, "refresh-cw", "Sync", false, function()
+    self:button(bb, sx, sy, "refresh-cw", "Sync", "Sync", false, function()
         self:close()
         UIManager:broadcastEvent(Event:new("LexemeSync"))
     end)
     local running = Timer.isRunning()
     local timer_label = running and Timer.statusLabel(true) or "Timer"
     local tx, ty = spot()
-    self:button(bb, tx, ty, "timer", timer_label, running, function()
+    self:button(bb, tx, ty, "quick-timer", nil, timer_label, running, function()
         self:chooseTimer(x + w - D.s(37), y + D.s(400) + shift)
     end)
     local gx, gy = spot()
-    self:button(bb, gx, gy, "settings", "All settings", false, function()
+    self:button(bb, gx, gy, "settings", "Settings", "All Settings", false, function()
         self:close("ui")
         if self.open_settings then UIManager:nextTick(self.open_settings) end
     end)

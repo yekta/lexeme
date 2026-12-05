@@ -250,6 +250,22 @@ function D.icon(bb, name, x, y, w, h)
     bb:alphablitFrom(image, x, y, 0, 0, image:getWidth(), image:getHeight())
 end
 
+-- Where Amazon keeps the icons of its Quick Actions, Settings, status bar and lists.
+D.KINDLE_RES = "/app/KPPMainApp/res/"
+local kindle_files = {}
+
+-- The full path of one of the Kindle's own SVGs (`file`, under D.KINDLE_RES) when this Kindle has it,
+-- else `fallback`, one of Lexeme's icons.
+function D.kindleIcon(file, fallback)
+    local found = kindle_files[file]
+    if found == nil then
+        local path = D.KINDLE_RES .. file
+        found = lfs.attributes(path, "mode") == "file" and path or false
+        kindle_files[file] = found
+    end
+    return found or fallback
+end
+
 -- A PNG of the Kindle's own (`path`, w x h reference pixels), centred in the given box.
 function D.kindleImage(bb, path, w, h, box_x, box_y, box_w, box_h)
     local key = path .. "|" .. w .. "|" .. h

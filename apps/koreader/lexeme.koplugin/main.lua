@@ -18,6 +18,7 @@ D.setIconDir(plugin_root .. "/icons")
 Layout.setStylesheet(plugin_root .. "/kindle.css")
 Lockscreen.setup()
 require("lexeme/wifi").setup()
+require("lexeme/screenshot").setup()
 local DEFAULT_SETTINGS = {
     -- KOReader would otherwise ask in its own dialog before turning Wi-Fi on or off. Lexeme asks
     -- itself, in Amazon's words, before leaving Airplane mode (lexeme/wifi.lua).

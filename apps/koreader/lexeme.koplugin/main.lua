@@ -379,7 +379,13 @@ function Lexeme:homeMenuItems()
             text = "Restart KOReader",
             callback = function() self.ui.menu:exitOrRestart(function() UIManager:restartKOReader() end) end,
         },
-        { text = "Exit KOReader", callback = function() self.ui.menu:exitOrRestart() end },
+        {
+            text = "Exit KOReader",
+            callback = function()
+                require("lexeme/leaving").exiting()
+                self.ui.menu:exitOrRestart()
+            end,
+        },
     }
 end
 

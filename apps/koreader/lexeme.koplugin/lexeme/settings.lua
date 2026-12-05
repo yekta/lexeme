@@ -810,6 +810,7 @@ function Settings:devicePage()
                     subtitle = "Return to the Kindle's own home screen.",
                     tap = function()
                         self:close()
+                        require("lexeme/leaving").exiting()
                         closeApps()
                     end,
                 },

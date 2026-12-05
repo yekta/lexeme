@@ -23,12 +23,16 @@ end
 
 -- What was last written, so an unchanged library isn't written again.
 local written
+-- The latest, not yet written: it's written when the Kindle sleeps or KOReader quits (LibraryCache.flush),
+-- not after each scan, which came after every book.
+local pending
 
 --[[
 { metadata = { [path] = { mtime, meta } }, locked = { [path] = { mtime, locked } },
   info = { [path] = { sidecar = key, info = BookList's book info } } }, empty when there's none.
 ]]
 function LibraryCache.load()
+    if pending then return pending end
     local empty = { metadata = {}, locked = {}, info = {} }
     local f = io.open(filePath(), "rb")
     if not f then return empty end
@@ -53,6 +57,13 @@ end
 
 function LibraryCache.save(data)
     data.version = VERSION
+    pending = data
+end
+
+function LibraryCache.flush()
+    local data = pending
+    if not data then return end
+    pending = nil
     local text = "return " .. dump(data) .. "\n"
     if text == written then return end
     if util.writeToFile(text, filePath(), true) then

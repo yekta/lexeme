@@ -225,7 +225,10 @@ local function storeScan(list)
         local info = BookList.book_info_cache[path]
         local key = sidecar_keys[path]
         if info and key ~= nil and (key or not info.been_opened) then
-            data.info[path] = { sidecar = key, info = info }
+            -- As it is now: it's written later (LibraryCache.flush), and KOReader changes it in place.
+            local copy = {}
+            for name, value in pairs(info) do copy[name] = value end
+            data.info[path] = { sidecar = key, info = copy }
         end
     end
     for path, known in pairs(locked_files) do data.locked[path] = known end

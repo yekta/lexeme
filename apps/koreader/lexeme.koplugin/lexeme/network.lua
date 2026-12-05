@@ -6,6 +6,7 @@ is in.
 ]]
 local Device = require("device")
 local UIManager = require("ui/uimanager")
+local ffi = require("ffi")
 local lfs = require("libs/libkoreader-lfs")
 
 local Network = {}
@@ -39,11 +40,41 @@ local function cableIn()
     return false
 end
 
+-- Signals are sent without starting a shell for `kill` (Linux's numbers).
+local SIGNALS = { CONT = 18, STOP = 19 }
+pcall(ffi.cdef, "int kill(int pid, int sig);")
+local can_kill = pcall(function() return ffi.C.kill end)
+
+local function signal(pid, name)
+    if can_kill then
+        ffi.C.kill(pid, SIGNALS[name])
+    else
+        os.execute("kill -" .. name .. " " .. pid)
+    end
+end
+
+local function isVolumd(pid)
+    return (read("/proc/" .. pid .. "/comm") or ""):match("%S+") == "volumd"
+end
+
+-- volumd's pid, looked up in /proc once and checked at each wake.
+local volumd_pid
+
 local function frozenVolumd()
-    local pidof = io.popen("pidof volumd")
-    if not pidof then return nil end
-    local pid = pidof:read("*n")
-    pidof:close()
+    if not (volumd_pid and isVolumd(volumd_pid)) then
+        volumd_pid = nil
+        pcall(function()
+            local next_name, dir = lfs.dir("/proc")
+            for name in next_name, dir do
+                if name:match("^%d+$") and isVolumd(name) then
+                    volumd_pid = tonumber(name)
+                    break
+                end
+            end
+            dir:close()
+        end)
+    end
+    local pid = volumd_pid
     if not pid then return nil end
     local stat = read("/proc/" .. pid .. "/stat")
     if not stat or stat:match("^%d+ %b() (%a)") ~= "T" then return nil end
@@ -59,7 +90,7 @@ local function refreeze()
     if not Network.hasRoute() and os.time() - thawed_at < THAW_SECONDS then
         return UIManager:scheduleIn(1, refreeze)
     end
-    os.execute("kill -STOP " .. thawed_pid)
+    signal(thawed_pid, "STOP")
     thawed_pid = nil
 end
 
@@ -67,7 +98,7 @@ function Network.afterWake()
     if not Device:isKindle() or thawed_pid or cableIn() then return end
     local pid = frozenVolumd()
     if not pid then return end
-    os.execute("kill -CONT " .. pid)
+    signal(pid, "CONT")
     thawed_pid, thawed_at = pid, os.time()
     UIManager:scheduleIn(1, refreeze)
 end

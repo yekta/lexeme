@@ -124,17 +124,35 @@ function Reader.install(ui)
     HighlightPositions.install(ui)
     require("lexeme/note_marks").install(ui)
     if ui.rolling then
-        local get_text = ui.document.getTextFromPositions
-        ui.document.getTextFromPositions = function(document, pos0, pos1)
-            return get_text(document, pos0, pos1, true)
+        -- crengine never draws the selection, so these use the class's own functions: KOReader's
+        -- copies on the document throw away the page bitmap it keeps, and the page is drawn again.
+        local CreDocument = require("document/credocument")
+        local document = ui.document
+        document.getTextFromPositions = function(doc, pos0, pos1)
+            return CreDocument.getTextFromPositions(doc, pos0, pos1, true)
         end
-        local get_word = ui.document.getWordFromPosition
-        ui.document.getWordFromPosition = function(document, pos)
-            return get_word(document, pos, true)
+        document.getWordFromPosition = function(doc, pos)
+            return CreDocument.getWordFromPosition(doc, pos, true)
         end
-        local get_text_xp = ui.document.getTextFromXPointers
-        ui.document.getTextFromXPointers = function(document, pos0, pos1)
-            return get_text_xp(document, pos0, pos1, false)
+        document.getTextFromXPointers = function(doc, pos0, pos1)
+            return CreDocument.getTextFromXPointers(doc, pos0, pos1, false)
+        end
+        -- Only marks crengine draws itself (a link's target, KOReader's search) need the page drawn again.
+        local crengine_marks = false
+        local highlight_xpointer, find_text = document.highlightXPointer, document.findText
+        document.highlightXPointer = function(doc, xp)
+            if xp then crengine_marks = true end
+            return highlight_xpointer(doc, xp)
+        end
+        document.findText = function(...)
+            crengine_marks = true
+            return find_text(...)
+        end
+        local clear_selection = document.clearSelection
+        document.clearSelection = function(doc)
+            if not crengine_marks then return CreDocument.clearSelection(doc) end
+            crengine_marks = false
+            return clear_selection(doc)
         end
     end
 

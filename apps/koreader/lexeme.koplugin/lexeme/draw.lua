@@ -128,11 +128,13 @@ end
 
 function D.text(bb, x, baseline, face, text, color, max_w)
     text = D.fit(face, text, max_w)
-    RenderText:renderUtf8Text(bb, x, baseline, face, text, true, false, color or D.BLACK)
+    local width = RenderText:renderUtf8Text(bb, x, baseline, face, text, true, false, color or D.BLACK)
     if face.lexeme_double then
         RenderText:renderUtf8Text(bb, x + 1, baseline, face, text, true, false, color or D.BLACK)
     end
-    return D.width(face, text)
+    -- Drawing gives the width, but stops counting at the buffer's edge.
+    if width >= bb:getWidth() - x then return D.width(face, text) end
+    return face.lexeme_double and width + 1 or width
 end
 
 function D.textRight(bb, right, baseline, face, text, color)
@@ -146,22 +148,21 @@ end
 
 -- Splits text into at most max_lines lines no wider than width; the last one is ellipsized.
 function D.wrap(face, text, width, max_lines)
-    local lines, line = {}, nil
+    local lines, line, rest = {}, nil, nil
     for word in text:gmatch("%S+") do
-        local candidate = line and (line .. " " .. word) or word
-        if not line or D.width(face, candidate) <= width then
-            line = candidate
-        else
-            table.insert(lines, line)
+        if rest then
+            rest[#rest + 1] = word
+        elseif line and D.width(face, line .. " " .. word) > width then
+            lines[#lines + 1] = line
             line = word
+        else
+            line = line and (line .. " " .. word) or word
         end
+        -- The last line takes the rest of the text unmeasured.
+        if not rest and #lines == max_lines - 1 then rest = { line } end
     end
-    if line then table.insert(lines, line) end
-    if #lines > max_lines then
-        local last = table.concat(lines, " ", max_lines)
-        for i = #lines, max_lines, -1 do lines[i] = nil end
-        lines[max_lines] = last
-    end
+    if rest then line = table.concat(rest, " ") end
+    if line then lines[#lines + 1] = line end
     for i, l in ipairs(lines) do lines[i] = D.fit(face, l, width) end
     return lines
 end

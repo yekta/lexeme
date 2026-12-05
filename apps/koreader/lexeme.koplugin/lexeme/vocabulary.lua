@@ -55,12 +55,24 @@ local function now()
     return os.time() * 1000
 end
 
+-- One connection, kept until the Kindle sleeps or KOReader quits, and the schema checked once.
+local connection
+local schema_checked = false
+
 local function open()
+    if connection then return connection end
+    local exists = lfs.attributes(PATH, "mode") == "file"
     local conn = SQ3.open(PATH)
-    conn:exec(SCHEMA)
-    local created = conn:rowexec("SELECT stamp FROM imported WHERE source = 'created';")
-    if not created then
-        conn:exec(string.format("INSERT INTO imported VALUES ('created', '%d');", now()))
+    connection = conn
+    -- A write-ahead log, as KOReader's own databases keep: each commit is one write and one sync.
+    if require("device"):canUseWAL() then conn:exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;") end
+    if not (schema_checked and exists) then
+        conn:exec(SCHEMA)
+        local created = conn:rowexec("SELECT stamp FROM imported WHERE source = 'created';")
+        if not created then
+            conn:exec(string.format("INSERT INTO imported VALUES ('created', '%d');", now()))
+        end
+        schema_checked = true
     end
     return conn
 end
@@ -84,12 +96,17 @@ local function prepare(conn, sql)
     return stmt
 end
 
-local function finish(conn)
+function Vocabulary.close()
     for sql, stmt in pairs(statements) do
-        stmt:close()
+        pcall(stmt.close, stmt)
         statements[sql] = nil
     end
-    conn:close()
+    local conn = connection
+    connection = nil
+    if conn then
+        local ok, err = pcall(conn.close, conn)
+        if not ok then logger.warn("Lexeme: vocabulary", err) end
+    end
 end
 
 local function all(conn, sql, ...)
@@ -107,22 +124,30 @@ local function run(conn, sql, ...)
     stmt:clearbind():reset()
 end
 
--- Runs `fn(conn)` in one transaction; a failure is logged, not raised.
+-- Runs `fn(conn)` in one transaction; a failure is logged, not raised, and the connection closed.
 local function write(fn)
-    local conn = open()
-    conn:exec("BEGIN;")
-    local ok, result = pcall(fn, conn)
-    conn:exec(ok and "COMMIT;" or "ROLLBACK;")
-    finish(conn)
-    if not ok then logger.warn("Lexeme: vocabulary", result) end
+    local conn
+    local ok, result = pcall(function()
+        conn = open()
+        conn:exec("BEGIN;")
+        local value = fn(conn)
+        conn:exec("COMMIT;")
+        return value
+    end)
+    if not ok then
+        if conn then pcall(conn.exec, conn, "ROLLBACK;") end
+        Vocabulary.close()
+        logger.warn("Lexeme: vocabulary", result)
+    end
     return ok and result
 end
 
 local function read(fn)
-    local conn = open()
-    local ok, result = pcall(fn, conn)
-    finish(conn)
-    if not ok then logger.warn("Lexeme: vocabulary", result) end
+    local ok, result = pcall(function() return fn(open()) end)
+    if not ok then
+        Vocabulary.close()
+        logger.warn("Lexeme: vocabulary", result)
+    end
     return ok and result or nil
 end
 

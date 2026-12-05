@@ -48,7 +48,9 @@ plugins_disabled.externalkeyboard = true
 G_reader_settings:saveSetting("plugins_disabled", plugins_disabled)
 require("lexeme/engine").install()
 -- KOReader writes its settings to disk only when a book closes, the Kindle sleeps or it exits, so a
--- crash or a kill lost every change since. Each change is written on the next tick instead.
+-- crash or a kill lost every change since. Each change is written on the next tick instead; only
+-- where Home was left (its tab, the Library's page) waits for KOReader's writes or another change.
+local HOME_PLACE = { lexeme_tab = true, lexeme_library_page = true }
 local function saveSettingsAtOnce(settings)
     local function flush() settings:flush() end
     local function changed()
@@ -57,7 +59,9 @@ local function saveSettingsAtOnce(settings)
     end
     local save, delete = settings.saveSetting, settings.delSetting
     function settings:saveSetting(key, value)
-        if type(value) == "table" or self.data[key] ~= value then changed() end
+        if not HOME_PLACE[key] and (type(value) == "table" or self.data[key] ~= value) then
+            changed()
+        end
         return save(self, key, value)
     end
     function settings:delSetting(key)
@@ -93,19 +97,33 @@ PluginLoader.createPluginInstance = function(loader, plugin, attr)
     if plugin.name == "gestures" and attr and attr.document then return nil, "not used in a book" end
     return createPluginInstance(loader, plugin, attr)
 end
+-- The vocabulary's database stays open while the Kindle is awake, and the library cache is written
+-- as it goes to sleep; quitting does both.
+local function writeLibraryCache()
+    local ok, err = pcall(require("lexeme/library_cache").flush)
+    if not ok then require("logger").warn("Lexeme: library cache", err) end
+end
+local quit = UIManager.quit
+UIManager.quit = function(...)
+    require("lexeme/vocabulary").close()
+    writeLibraryCache()
+    return quit(...)
+end
 -- A book file this big opens without the spinner turning (see Lexeme:openBook).
 local BIG_BOOK_BYTES = 8 * 1024 * 1024
 -- The Kindle's FreeType never kerns, and errors when asked before a font has drawn a glyph,
 -- which KOReader's text drawing treats as fatal. Its UI text isn't kerned anyway.
 local RenderText = require("ui/rendertext")
-local KERNING_ARGUMENT = { getSubTextByWidth = 4, sizeUtf8Text = 5, renderUtf8Text = 6 }
-for name, position in pairs(KERNING_ARGUMENT) do
-    local draw = RenderText[name]
-    RenderText[name] = function(self, ...)
-        local args = { n = select("#", ...), ... }
-        args[position] = false
-        return draw(self, unpack(args, 1, math.max(args.n, position)))
-    end
+local getSubTextByWidth, sizeUtf8Text, renderUtf8Text =
+    RenderText.getSubTextByWidth, RenderText.sizeUtf8Text, RenderText.renderUtf8Text
+RenderText.getSubTextByWidth = function(self, text, face, width, _, ...)
+    return getSubTextByWidth(self, text, face, width, false, ...)
+end
+RenderText.sizeUtf8Text = function(self, x, width, face, text, _, ...)
+    return sizeUtf8Text(self, x, width, face, text, false, ...)
+end
+RenderText.renderUtf8Text = function(self, dest_bb, x, baseline, face, text, _, ...)
+    return renderUtf8Text(self, dest_bb, x, baseline, face, text, false, ...)
 end
 
 local Lexeme = WidgetContainer:extend{
@@ -234,6 +252,9 @@ function Lexeme:onSaveSettings()
 end
 
 function Lexeme:onSuspend()
+    require("lexeme/vocabulary").close()
+    -- Once the sleep cover is drawn.
+    UIManager:tickAfterNext(writeLibraryCache)
     require("lexeme/footer").stopClock()
     require("lexeme/status").stopClock()
     require("lexeme/network").beforeSleep()

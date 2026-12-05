@@ -85,11 +85,14 @@ end
 function Search:wordSuggestions()
     local prefix = self.query:match("(%S+)$")
     if not prefix then return {} end
+    -- A key is painted two or three times (pressed, let go): the words are found once.
+    if self.suggested_prefix == prefix then return self.suggested_words end
     local key, matches = Languages.fold(prefix), {}
     for _, entry in ipairs(self:wordPool()) do
         if entry.key:sub(1, #key) == key and entry.key ~= key then table.insert(matches, entry.word) end
     end
     table.sort(matches, function(a, b) return #a < #b end)
+    self.suggested_prefix, self.suggested_words = prefix, matches
     return matches
 end
 
@@ -287,7 +290,10 @@ function Search:paintSuggestions(bb, x, y, w)
     local query = self.query:gsub("%s+$", "")
     local top = y + D.s(253)
     local max_rows = 5
-    for i, book in ipairs(self:libraryMatches(query)) do
+    if self.suggested_query ~= query then
+        self.suggested_query, self.suggested_books = query, self:libraryMatches(query)
+    end
+    for i, book in ipairs(self.suggested_books) do
         if i > max_rows then break end
         D.icon(bb, "book-open", x + D.s(68), top + D.s(8), D.s(42), D.s(42))
         local lines = D.wrap(D.face("regular", 34), book.title, D.s(1080 - 142), 2)

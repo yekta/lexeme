@@ -32,6 +32,7 @@ function Notebook:init()
     View.init(self)
     self.filter = self.filter or "all"
     self.screen = 1
+    self.wrapped = {}
 end
 
 function Notebook:items()
@@ -61,13 +62,22 @@ function Notebook:typeLabel(item)
     return label
 end
 
--- Height of one entry, in screen pixels, and the wrapped lines it shows.
+-- Height of one entry, in screen pixels, and the wrapped lines it shows; the lines are kept
+-- until the entry's text, note or width changes.
 function Notebook:layoutEntry(entry, w, with_chapter)
     local item = entry.item
+    local wrapped = self.wrapped[item]
+    if not (wrapped and wrapped.text == item.text and wrapped.note == item.note and wrapped.w == w) then
+        wrapped = {
+            text = item.text, note = item.note, w = w,
+            lines = item.text and D.wrap(D.face("regular", 30), item.text, w - D.s(250), 4) or {},
+            note_lines = item.note and D.wrap(D.face("italic", 28), item.note, w - D.s(250), 3) or {},
+        }
+        self.wrapped[item] = wrapped
+    end
+    local lines, note_lines = wrapped.lines, wrapped.note_lines
     local h = D.s(70)
     if with_chapter then h = h + D.s(70) end
-    local lines = item.text and D.wrap(D.face("regular", 30), item.text, w - D.s(250), 4) or {}
-    local note_lines = item.note and D.wrap(D.face("italic", 28), item.note, w - D.s(250), 3) or {}
     h = h + #lines * D.s(42) + #note_lines * D.s(40) + D.s(50)
     return h, lines, note_lines
 end

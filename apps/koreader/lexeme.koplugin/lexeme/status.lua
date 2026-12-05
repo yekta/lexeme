@@ -75,13 +75,18 @@ function Status.clock(at)
     return string.format("%d:%s %s", hour, os.date("%M", at), suffix)
 end
 
--- Paints a rectangle with fractional edges, shading the pixels it partly covers, on white.
+-- Paints a rectangle with fractional edges, shading the pixels it partly covers, on white: the whole
+-- pixels as one rectangle, the partly covered ones around it one by one.
 local function paintCovered(bb, x0, y0, x1, y1)
+    local ix0, iy0, ix1, iy1 = math.ceil(x0), math.ceil(y0), math.floor(x1), math.floor(y1)
+    if ix1 > ix0 and iy1 > iy0 then D.rect(bb, ix0, iy0, ix1 - ix0, iy1 - iy0, D.gray(0)) end
     for py = math.floor(y0), math.ceil(y1) - 1 do
         local cy = math.min(y1, py + 1) - math.max(y0, py)
         for px = math.floor(x0), math.ceil(x1) - 1 do
-            local cover = cy * (math.min(x1, px + 1) - math.max(x0, px))
-            D.rect(bb, px, py, 1, 1, D.gray(math.floor(255 * (1 - cover) + 0.5)))
+            if cy < 1 or px < ix0 or px >= ix1 then
+                local cover = cy * (math.min(x1, px + 1) - math.max(x0, px))
+                D.rect(bb, px, py, 1, 1, D.gray(math.floor(255 * (1 - cover) + 0.5)))
+            end
         end
     end
 end

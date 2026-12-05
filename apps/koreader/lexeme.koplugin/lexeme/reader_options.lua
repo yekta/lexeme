@@ -24,7 +24,7 @@ function ReaderOptions.rows(changed, progress_page)
         {
             title = "Time left at your reading speed",
             subtitle = "Work out time left from your reading speed in the book, as About this book does. Off, "
-                .. "from KOReader's average time per page.",
+                .. "from your average time on a page of it.",
             toggle = Progress.timeLeftBySpeed(),
             tap = function()
                 Progress.toggleTimeLeftBySpeed()

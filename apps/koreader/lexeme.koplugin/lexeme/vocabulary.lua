@@ -169,11 +169,13 @@ local function wordId(lang, word)
     return lang .. ":" .. lower(word)
 end
 
--- One book per title, whichever app it was read in.
+-- One book per title, whichever app it was read in. A book already listed under its id is that book even
+-- when its title has changed since (a title tidied in the library, or in the app it was read in).
 local function bookId(conn, title, authors, lang, id, file)
     title = title and util.trim(title) or ""
     if title == "" then return nil end
-    local found = all(conn, "SELECT id FROM books WHERE title = ? COLLATE NOCASE LIMIT 1;", title)[1]
+    local found = all(conn, "SELECT id FROM books WHERE id = ?;", id)[1]
+        or all(conn, "SELECT id FROM books WHERE title = ? COLLATE NOCASE LIMIT 1;", title)[1]
     if found then
         if file then run(conn, "UPDATE books SET file = ? WHERE id = ?;", file, found[1]) end
         return found[1]

@@ -116,7 +116,8 @@ function Search:remember(query)
     self:saveHistory(list)
 end
 
-function Search:submit()
+-- `quiet` leaves the screen as it is: the search is run before the screen is shown.
+function Search:submit(quiet)
     local query = self.query:gsub("^%s+", ""):gsub("%s+$", "")
     if query == "" then return end
     self:remember(query)
@@ -126,7 +127,7 @@ function Search:submit()
     else
         self.results = self:bookMatches(query)
     end
-    self:refresh("flashui")
+    if not quiet then self:refresh("flashui") end
 end
 
 -- Books whose title or authors hold the query, whatever its case and accents ("ecole", "ÉCOLE"
@@ -420,8 +421,14 @@ function Search.showLibrary(shell)
     UIManager:show(search, "flashui")
 end
 
-function Search.showBook(ui)
-    UIManager:show(Search:new{ mode = "book", ui = ui }, "flashui")
+-- With `query` (from the look-up sheet's Search), the screen opens on its results, as on the Kindle.
+function Search.showBook(ui, query)
+    local search = Search:new{ mode = "book", ui = ui }
+    if query and query ~= "" then
+        search.query = query
+        search:submit(true)
+    end
+    UIManager:show(search, "flashui")
 end
 
 return Search

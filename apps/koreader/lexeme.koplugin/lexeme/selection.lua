@@ -15,6 +15,7 @@ local Button = require("lexeme/button")
 local D = require("lexeme/draw")
 local Definition = require("lexeme/definition")
 local Headwords = require("lexeme/headwords")
+local Languages = require("lexeme/languages")
 local Menu = require("lexeme/menu")
 local Toast = require("lexeme/toast")
 local Translation = require("lexeme/translation")
@@ -40,7 +41,7 @@ local TAB_X = { 27, 227, 413, 589 }
 local POPUP_W, POPUP_H, POPUP_GAP = 525, 93, 33
 -- Without the Add to Lexeme button (Settings > Dictionaries > Show Add to Lexeme).
 local SHORT_POPUP_W, ADD_W = 435, 90
-local DICTIONARY, TRANSLATE = 1, 3
+local DICTIONARY, WIKIPEDIA, TRANSLATE = 1, 2, 3
 
 function Selection:init()
     View.init(self)
@@ -67,6 +68,7 @@ function Selection:stopSearching()
     self.dismiss_callback = nil
     if cancel then cancel() end
     self:stopTranslating()
+    self:stopWikipedia()
 end
 
 function Selection:close(refresh)
@@ -209,16 +211,11 @@ function Selection:selectedText()
     return self.word
 end
 
-function Selection:lookupWikipedia()
-    local text = self:selectedText()
-    self:closeKeepingSelection()
-    if text then self.ui:handleEvent(Event:new("LookupWikipedia", text)) end
-end
-
+-- Lexeme's search screen, on the results for the word or selection.
 function Selection:searchInBook()
     local text = self:selectedText()
-    self:closeKeepingSelection()
-    if text then self.ui.search:searchText(text) end
+    self:close()
+    if text then require("lexeme/search").showBook(self.ui, text) end
 end
 
 --[[
@@ -308,7 +305,7 @@ function Selection:openMore(right, top)
             end,
         },
         { text = "Translate", callback = function() self:showTab(TRANSLATE) end },
-        { text = "Wikipedia", callback = function() self:lookupWikipedia() end },
+        { text = "Wikipedia", callback = function() self:showTab(WIKIPEDIA) end },
         { text = "Search in book", callback = function() self:searchInBook() end },
     }
     -- Add to Lexeme only does something once the Kindle is connected to Lexeme (or the toolbar
@@ -363,9 +360,7 @@ function Selection:paintSheet(bb, x, w)
             D.rect(bb, ux, block + D.s(210), uw, D.s(9))
         else
             self:pressable(tx - D.s(20), block + D.s(122), tw + D.s(40), D.s(90), function()
-                if label == "Wikipedia" then self:lookupWikipedia()
-                elseif label == "Search" then self:searchInBook()
-                else self:showTab(i) end
+                if label == "Search" then self:searchInBook() else self:showTab(i) end
             end, { x = tx - D.s(15), w = tw + D.s(30) })
         end
     end
@@ -374,6 +369,9 @@ function Selection:paintSheet(bb, x, w)
     local content_top, content_h, content_w = block + D.s(257), D.s(350), D.s(1096)
     if self.tab == TRANSLATE then
         return self:paintTranslation(bb, x, w, block, content_top, content_w, content_h, at_top)
+    end
+    if self.tab == WIKIPEDIA then
+        return self:paintWikipedia(bb, x, w, block, content_top, content_w, content_h, at_top)
     end
     self.shown_html, self.page_count = nil, nil
     if self.searching then
@@ -414,14 +412,162 @@ function Selection:paintSheet(bb, x, w)
     end, D.around(x + D.s(1224), footer - D.s(8), D.s(86), D.s(86)))
 end
 
+-- Wikipedia tab ------------------------------------------------------------------
+
+-- The Wikipedia to look in: the language of the dictionary that has the word, else the book's.
+function Selection:wikipediaLanguages()
+    local result = self.results and self.results[self.index]
+    local found = result and not result.no_result and Languages.ofDictionary(result.dict)
+    local props = self.ui.doc_props
+    local book = Languages.code(props and props.language)
+    local list, seen = {}, {}
+    for _, code in ipairs({ found or false, book or false, "en" }) do
+        if code and not seen[code] then
+            seen[code] = true
+            table.insert(list, code)
+        end
+    end
+    return list
+end
+
+-- The best match's title and introduction (plain text), asked in a subprocess like Translate; closing
+-- the sheet cancels it. KOReader's Wikipedia client asks for thirty results with their images; the
+-- subprocess, which has its own copy of it, asks for three and no images.
+function Selection:fetchWikipedia()
+    local text = self:selectedText()
+    self.wikipedia, self.wikipedia_error, self.wikipedia_pages = nil, nil, nil
+    if not text or text == "" then
+        self.wikipedia_error = "failed"
+        return
+    end
+    local NetworkMgr = require("ui/network/manager")
+    if NetworkMgr:willRerunWhenOnline(function()
+        if self.closed or self.tab ~= WIKIPEDIA then return end
+        self:fetchWikipedia()
+        self:refresh()
+    end) then
+        self.wikipedia_error = "offline"
+        return
+    end
+    local lang = self.wikipedia_lang or self:wikipediaLanguages()[1]
+    self.wikipedia_lang = lang
+    self.wikipedia_busy = true
+    local trap = {}
+    self.wikipedia_trap = trap
+    local Trapper = require("ui/trapper")
+    Trapper:wrap(function()
+        local completed, result = Trapper:dismissableRunInSubprocess(function()
+            local Wikipedia = require("ui/wikipedia")
+            Wikipedia.wiki_search_params.gsrlimit = 3
+            -- 1: KOReader's search for articles with their introductions (WIKIPEDIA_INTRO).
+            local ok, found = pcall(Wikipedia.loadPage, Wikipedia, text, lang, 1, true)
+            if not ok then return { error = "failed" } end
+            local best
+            for _, page in pairs(found and found.query and found.query.pages or {}) do
+                if not best or (page.index or math.huge) < (best.index or math.huge) then best = page end
+            end
+            if not best then return { error = "none" } end
+            return { title = best.title, extract = best.extract or "" }
+        end, trap)
+        trap.dismiss_callback = nil
+        if self.wikipedia_trap ~= trap or self.closed then return end
+        self.wikipedia_trap = nil
+        self.wikipedia_busy = false
+        if not completed then return end
+        if type(result) == "table" and result.title then
+            self.wikipedia = result
+        else
+            self.wikipedia_error = type(result) == "table" and result.error or "failed"
+        end
+        self.wikipedia_pages = nil
+        self:refresh()
+    end)
+end
+
+function Selection:stopWikipedia()
+    local trap = self.wikipedia_trap
+    self.wikipedia_trap = nil
+    self.wikipedia_busy = false
+    if trap and trap.dismiss_callback then trap.dismiss_callback() end
+end
+
+local function wikipediaName(lang)
+    return Languages.name(lang) .. " Wikipedia"
+end
+
+function Selection:wikipediaPages(w, h)
+    if not self.wikipedia_pages then
+        local page = self.wikipedia
+        local paragraphs = {
+            { runs = { { kind = "bold", text = page.title, em = 36 } }, indent = 0, gap = 0 },
+        }
+        for text in page.extract:gmatch("[^\n]+") do
+            text = util.trim(text)
+            if text ~= "" then
+                table.insert(paragraphs,
+                    { runs = { { kind = "regular", text = text, em = 30 } }, indent = 0, gap = 12 })
+            end
+        end
+        self.wikipedia_pages = Translation.pages(paragraphs, w, h)
+    end
+    return self.wikipedia_pages
+end
+
+function Selection:paintWikipedia(bb, x, w, block, content_top, content_w, content_h, at_top)
+    local face = D.face("regular", 32)
+    self.shown_html, self.page_count = nil, nil
+    local word = self:selectedText() or ""
+    if self.wikipedia_busy then
+        D.text(bb, x + D.s(40), content_top + D.s(36), face, "Searching Wikipedia…")
+    elseif self.wikipedia then
+        self:paintPages(bb, x, block, content_top, content_w, self:wikipediaPages(content_w, content_h))
+    else
+        local message = self.wikipedia_error == "offline" and "Wikipedia needs a Wi-Fi connection."
+            or self.wikipedia_error == "none" and "No Wikipedia article found for “" .. word .. "”."
+            or "Wikipedia isn't available right now. Try again later."
+        D.text(bb, x + D.s(40), content_top + D.s(36), face, message, D.BLACK, content_w)
+    end
+
+    local footer = block + D.s(702)
+    local lang = self.wikipedia_lang or self:wikipediaLanguages()[1]
+    D.textRight(bb, x + D.s(1183), footer, D.face("regular", 30), wikipediaName(lang), D.BLACK)
+    D.icon(bb, "ellipsis-vertical", x + D.s(1201), footer - D.s(31), D.s(45), D.s(45))
+    self:pressable(x + w - D.s(500), footer - D.s(50), D.s(500), D.s(80), function()
+        self:openWikipediaMenu(x + w - D.s(7), footer, at_top)
+    end, D.around(x + D.s(1224), footer - D.s(8), D.s(86), D.s(86)))
+end
+
+-- The word in another of the Wikipedias it could be in.
+function Selection:openWikipediaMenu(right, footer, below)
+    local items = {}
+    for _, lang in ipairs(self:wikipediaLanguages()) do
+        if lang ~= self.wikipedia_lang then
+            table.insert(items, { text = "Look up in " .. wikipediaName(lang), callback = function()
+                self:stopWikipedia()
+                self.wikipedia, self.wikipedia_error, self.wikipedia_pages = nil, nil, nil
+                self.wikipedia_lang = lang
+                self.page = 1
+                self:fetchWikipedia()
+                self:refresh()
+            end })
+        end
+    end
+    if #items == 0 then return end
+    if below then
+        Menu:new{ items = items, right = right, top = footer + D.s(34) }:show()
+    else
+        Menu:new{ items = items, right = right, bottom = footer - D.s(60) }:show()
+    end
+end
+
 -- Translate tab ------------------------------------------------------------------
 
 function Selection:hasSheet()
-    return self.results ~= nil or self.searching or self.tab == TRANSLATE
+    return self.results ~= nil or self.searching or self.tab == TRANSLATE or self.tab == WIKIPEDIA
 end
 
 function Selection:showTab(i)
-    if i ~= TRANSLATE and not self.results and not self.searching then
+    if i == DICTIONARY and not self.results and not self.searching then
         -- Nothing looked up yet: the Dictionary tab looks the selection up.
         local text = self:selectedText()
         local boxes = self.boxes
@@ -436,6 +582,7 @@ function Selection:showTab(i)
     self.tab = i
     self.page = 1
     if i == TRANSLATE and not self.translation and not self.translating then self:translate() end
+    if i == WIKIPEDIA and not self.wikipedia and not self.wikipedia_busy then self:fetchWikipedia() end
     UIManager:setDirty(self.ui.dialog, "ui")
     self:refresh()
 end
@@ -447,9 +594,12 @@ function Selection:stopTranslating()
     if trap and trap.dismiss_callback then trap.dismiss_callback() end
 end
 
+-- Forgets what Translate and Wikipedia found, for a new selection.
 function Selection:resetTranslation()
     self:stopTranslating()
     self.translation, self.translation_error, self.translation_pages = nil, nil, nil
+    self:stopWikipedia()
+    self.wikipedia, self.wikipedia_error, self.wikipedia_pages, self.wikipedia_lang = nil, nil, nil, nil
     self.tab = DICTIONARY
 end
 
@@ -505,6 +655,28 @@ function Selection:translationPages(w, h)
     return self.translation_pages
 end
 
+-- One page of Translation.pages, with its scroll arrows.
+function Selection:paintPages(bb, x, block, content_top, content_w, pages)
+    self.page = math.min(self.page, #pages)
+    local left = x + D.s(40)
+    for _, line in ipairs(pages[self.page]) do
+        local top = content_top + line.y
+        if line.rule then
+            D.rect(bb, left, top + D.s(6), content_w, D.s(2), D.gray(153))
+        else
+            local baseline = top + math.floor(line.h * 0.75)
+            for _, word in ipairs(line.words) do
+                if word.style ~= "hidden" then
+                    D.text(bb, left + word.x, baseline, word.face, word.text,
+                        word.style == "gray" and D.gray(85) or D.BLACK)
+                end
+            end
+        end
+    end
+    self.page_count = #pages
+    self:paintScroll(bb, x + D.s(1192), block, #pages)
+end
+
 local TRANSLATION_MESSAGES = {
     offline = "Translation needs a Wi-Fi connection.",
     failed = "Translation isn't available right now. Try again later.",
@@ -519,25 +691,7 @@ function Selection:paintTranslation(bb, x, w, block, content_top, content_w, con
         D.text(bb, x + D.s(40), content_top + D.s(36), face,
             TRANSLATION_MESSAGES[self.translation_error] or TRANSLATION_MESSAGES.failed, D.BLACK, content_w)
     else
-        local pages = self:translationPages(content_w, content_h)
-        self.page = math.min(self.page, #pages)
-        local left = x + D.s(40)
-        for _, line in ipairs(pages[self.page]) do
-            local top = content_top + line.y
-            if line.rule then
-                D.rect(bb, left, top + D.s(6), content_w, D.s(2), D.gray(153))
-            else
-                local baseline = top + math.floor(line.h * 0.75)
-                for _, word in ipairs(line.words) do
-                    if word.style ~= "hidden" then
-                        D.text(bb, left + word.x, baseline, word.face, word.text,
-                            word.style == "gray" and D.gray(85) or D.BLACK)
-                    end
-                end
-            end
-        end
-        self.page_count = #pages
-        self:paintScroll(bb, x + D.s(1192), block, #pages)
+        self:paintPages(bb, x, block, content_top, content_w, self:translationPages(content_w, content_h))
     end
 
     local footer = block + D.s(702)
@@ -661,10 +815,11 @@ function Selection:endDrag()
     if not (selected and selected.text) then return end
     local text = util.cleanupSelectedText(selected.text)
     -- On the Translate tab the new selection is translated in its place.
-    if self.tab == TRANSLATE and text ~= "" then
+    if (self.tab == TRANSLATE or self.tab == WIKIPEDIA) and text ~= "" then
+        local tab = self.tab
         self.text = text
         self:resetTranslation()
-        self:showTab(TRANSLATE)
+        self:showTab(tab)
         return
     end
     if text ~= "" and not text:find("%s") then

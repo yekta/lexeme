@@ -25,6 +25,31 @@ local SYMBOLS = {
     { keys = "-/:;()&@\"", x0 = 156, left = 104, box_pitch = 118.5 },
     { keys = ".,?!'#%", x0 = 275, left = 223, box_pitch = 710 / 6 },
 }
+-- The second symbols page (#+=): the rest of what a Wi-Fi password can hold, and three currencies.
+local MORE_SYMBOLS = {
+    { keys = "[]{}^*+=<>", x0 = 97, left = 46, box_pitch = 1066 / 9 },
+    { keys = "_\\|~$€£¥`", x0 = 156, left = 104, box_pitch = 118.5 },
+    { keys = ".,?!'#%", x0 = 275, left = 223, box_pitch = 710 / 6 },
+}
+-- Each row's keys one character each (the currencies take more than one byte).
+for _, rows in ipairs{ LETTERS, SYMBOLS, MORE_SYMBOLS } do
+    for _, row in ipairs(rows) do
+        row.chars = {}
+        for char in row.keys:gmatch("[%z\1-\127\194-\244][\128-\191]*") do table.insert(row.chars, char) end
+    end
+end
+-- Held down, these letters offer their accented forms, for French, Italian and Turkish.
+local ACCENTS = {
+    a = { "à", "â", "á", "ä", "æ" }, A = { "À", "Â", "Á", "Ä", "Æ" },
+    c = { "ç" }, C = { "Ç" },
+    e = { "é", "è", "ê", "ë" }, E = { "É", "È", "Ê", "Ë" },
+    g = { "ğ" }, G = { "Ğ" },
+    i = { "ı", "î", "ï", "ì", "í" }, I = { "İ", "Î", "Ï", "Ì", "Í" },
+    o = { "ö", "ô", "ò", "ó", "œ" }, O = { "Ö", "Ô", "Ò", "Ó", "Œ" },
+    s = { "ş" }, S = { "Ş" },
+    u = { "ü", "û", "ù", "ú" }, U = { "Ü", "Û", "Ù", "Ú" },
+    y = { "ÿ" }, Y = { "Ÿ" },
+}
 local PITCH = 118.5
 local ROW_Y = { 1278, 1392, 1505, 1621 }
 -- A pressed key is outlined: the outline's top in each row, its height and thickness.
@@ -71,7 +96,11 @@ function Keyboard.new(opts)
         on_enter = opts.on_enter,
         suggestions = opts.suggestions,
         shift = false,
+        -- false for the letters, else the symbols page: 1 or 2.
         symbols = false,
+        -- The accents strip open over a held letter: { chars = {...}, plain = the letter, cx = its key's
+        -- centre, top = its key's top }.
+        accents = nil,
         first_suggestion = 1,
     }, Keyboard)
 end
@@ -94,21 +123,15 @@ function Keyboard:paint(view, bb, x, w)
     end
 
     local face = D.face("regular", 42)
-    local rows = self.symbols and SYMBOLS or LETTERS
-    for r, row in ipairs(rows) do
+    for r, row in ipairs(self:rows()) do
         local cy = ry(ROW_Y[r])
-        for i = 1, #row.keys do
-            local char = row.keys:sub(i, i)
+        for i, char in ipairs(row.chars) do
             if self.shift and not self.symbols then char = char:upper() end
             local cx = x + D.s(row.x0 + (i - 1) * PITCH)
             D.textCenter(bb, cx, cy + D.s(14), face, char)
-            view:key(cx - D.s(PITCH / 2), cy - D.s(57), D.s(PITCH), D.s(114), function()
-                self.on_input(char)
-                if self.shift then
-                    self.shift = false
-                    view:refresh()
-                end
-            end, key(r, math.floor(row.left + (i - 1) * row.box_pitch + 0.5), 106))
+            local box = key(r, math.floor(row.left + (i - 1) * row.box_pitch + 0.5), 106)
+            view:key(cx - D.s(PITCH / 2), cy - D.s(57), D.s(PITCH), D.s(114), function() self:type(view, char) end,
+                box, self:holdFor(view, char, cx, box.y))
         end
     end
 
@@ -120,6 +143,9 @@ function Keyboard:paint(view, bb, x, w)
             self.shift = not self.shift
             view:refresh()
         end, shift)
+    else
+        D.textCenter(bb, x + D.s(129), cy3 + D.s(14), D.face("regular", 40), self.symbols == 1 and "#+=" or "123")
+        view:key(x, cy3 - D.s(57), D.s(200), D.s(114), function() self:flipSymbols(view) end, key(3, 46, 165))
     end
     local delete = key(3, 1052, 166)
     Keyboard.paintKeyImage(bb, Keyboard.DELETE, delete)
@@ -127,10 +153,7 @@ function Keyboard:paint(view, bb, x, w)
         delete)
 
     D.textCenter(bb, x + D.s(129), cy4 + D.s(14), D.face("regular", 40), self.symbols and "ABC" or "123")
-    view:key(x, cy4 - D.s(57), D.s(200), D.s(114), function()
-        self.symbols = not self.symbols
-        view:refresh()
-    end, key(4, 46, 165))
+    view:key(x, cy4 - D.s(57), D.s(200), D.s(114), function() self:toggleSymbols(view) end, key(4, 46, 165))
     D.border(bb, x + D.s(223), cy4 - D.s(24), D.s(698), D.s(49), D.s(2))
     D.textCenter(bb, x + D.s(572), cy4 + D.s(9), D.face("bold", 22), "SPACE")
     view:key(x + D.s(210), cy4 - D.s(57), D.s(724), D.s(114), function() self.on_input(" ") end,
@@ -142,6 +165,7 @@ function Keyboard:paint(view, bb, x, w)
     Keyboard.paintKeyImage(bb, Keyboard.RETURN, enter)
     view:key(x + D.s(1050), cy4 - D.s(57), w - D.s(1050), D.s(114), function() self.on_enter() end,
         enter)
+    self:paintAccents(view, bb, x, w, D.s(PITCH), D.s(KEY_H), face)
 end
 
 -- The keyboard as Amazon's is on a Paperwhite 5, from PW5 above.
@@ -154,25 +178,18 @@ function Keyboard:paintPW5(view, bb, x, w)
     D.rect(bb, x, PW5.bar_rule, w, 2)
 
     local face = D.faceAt("regular", PW5.letter_px)
-    local rows = self.symbols and SYMBOLS or LETTERS
     local function box(cx, row, bw)
         bw = bw or PW5.box_w
         return { x = math.floor(cx - bw / 2 + 1.5), y = PW5.rows[row].box_top, w = bw, h = PW5.box_h, outline = 4 }
     end
-    for r, row in ipairs(rows) do
+    for r, row in ipairs(self:rows()) do
         local g = PW5.rows[r]
-        for i = 1, #row.keys do
-            local char = row.keys:sub(i, i)
+        for i, char in ipairs(row.chars) do
             if self.shift and not self.symbols then char = char:upper() end
             local cx = x + g.x0 + (i - 1) * g.pitch
             D.textCenter(bb, cx, g.baseline, face, char)
-            view:key(math.floor(cx - g.pitch / 2), g.box_top - 6, math.floor(g.pitch), 114, function()
-                self.on_input(char)
-                if self.shift then
-                    self.shift = false
-                    view:refresh()
-                end
-            end, box(cx, r))
+            view:key(math.floor(cx - g.pitch / 2), g.box_top - 6, math.floor(g.pitch), 114,
+                function() self:type(view, char) end, box(cx, r), self:holdFor(view, char, cx, g.box_top))
         end
     end
 
@@ -186,16 +203,18 @@ function Keyboard:paintPW5(view, bb, x, w)
             self.shift = not self.shift
             view:refresh()
         end, box(PW5.shift[1], 3, 165))
+    else
+        D.textCenter(bb, x + PW5.symbols_label, PW5.rows[3].baseline, face, self.symbols == 1 and "#+=" or "123")
+        view:key(x, PW5.rows[3].box_top - 6, 200, 114, function() self:flipSymbols(view) end,
+            box(PW5.shift[1], 3, 165))
     end
     Keyboard.paintKeyImage(bb, Keyboard.DELETE, centred(PW5.delete, 70, 40))
     view:repeatingKey(x + w - 186, PW5.rows[3].box_top - 6, 186, 114, function() self.on_backspace() end,
         box(PW5.delete[1], 3, 165))
 
     D.textCenter(bb, x + PW5.symbols_label, PW5.rows[4].baseline, face, self.symbols and "ABC" or "123")
-    view:key(x, PW5.rows[4].box_top - 6, 200, 114, function()
-        self.symbols = not self.symbols
-        view:refresh()
-    end, box(PW5.symbols_label, 4, 165))
+    view:key(x, PW5.rows[4].box_top - 6, 200, 114, function() self:toggleSymbols(view) end,
+        box(PW5.symbols_label, 4, 165))
     local sp = PW5.space
     D.border(bb, x + sp.x, sp.y, sp.w, sp.h, 1)
     D.textCenter(bb, x + sp.label_x, sp.label_baseline, D.faceAt("bold", 24), "SPACE")
@@ -207,6 +226,78 @@ function Keyboard:paintPW5(view, bb, x, w)
     Keyboard.paintKeyImage(bb, Keyboard.RETURN, centred(PW5.enter, 60, 50))
     view:key(x + w - 186, PW5.rows[4].box_top - 6, 186, 114, function() self.on_enter() end,
         box(PW5.enter[1], 4, 165))
+    self:paintAccents(view, bb, x, w, math.floor(PW5.rows[1].pitch), PW5.box_h, face)
+end
+
+function Keyboard:rows()
+    if not self.symbols then return LETTERS end
+    return self.symbols == 1 and SYMBOLS or MORE_SYMBOLS
+end
+
+-- A letter or symbol key, which also ends a one-letter shift.
+function Keyboard:type(view, char)
+    self.last_typed = char
+    self.on_input(char)
+    if self.shift then
+        self.shift = false
+        view:refresh()
+    end
+end
+
+-- 123 / ABC: the letters or the first symbols page.
+function Keyboard:toggleSymbols(view)
+    self.symbols = not self.symbols and 1 or false
+    self.accents = nil
+    view:refresh()
+end
+
+-- #+= / 123: the other symbols page.
+function Keyboard:flipSymbols(view)
+    self.symbols = self.symbols == 1 and 2 or 1
+    view:refresh()
+end
+
+-- What holding `char`'s key does: open its accents strip, in place of the letter the touch typed.
+-- That letter is the one to go by: typing a capital ends the shift, and the keys are lower case again
+-- by the time the hold comes.
+function Keyboard:holdFor(view, char, cx, key_top)
+    if self.symbols or not ACCENTS[char] then return nil end
+    return function()
+        local typed = self.last_typed
+        if typed and typed:lower() == char:lower() then char = typed end
+        self.on_backspace()
+        self.accents = { chars = ACCENTS[char], plain = char, cx = cx, top = key_top }
+        view:refresh()
+    end
+end
+
+-- The accents strip over the held letter, a key-sized cell for each accented form. A tap on one types
+-- it; a tap anywhere else on the keyboard closes the strip and types the plain letter, as if not held.
+function Keyboard:paintAccents(view, bb, x, w, cell_w, cell_h, face)
+    local strip = self.accents
+    if not strip then return end
+    local pad = 8
+    local strip_w, strip_h = #strip.chars * cell_w + 2 * pad, cell_h + 2 * pad
+    local sx = math.max(x + pad, math.min(x + w - strip_w - pad, math.floor(strip.cx - strip_w / 2)))
+    local sy = strip.top - strip_h - pad
+    local top = Keyboard.top()
+    view:hit(x, top, w, Screen:getHeight() - top, function()
+        self.accents = nil
+        self:type(view, strip.plain)
+        view:refresh()
+    end)
+    D.rect(bb, sx, sy, strip_w, strip_h, D.WHITE)
+    D.border(bb, sx, sy, strip_w, strip_h, 3, D.BLACK, D.s(12))
+    local baseline_offset = math.floor(cell_h / 2 + D.s(16))
+    for i, char in ipairs(strip.chars) do
+        local cx = sx + pad + (i - 1) * cell_w
+        D.textCenter(bb, cx + cell_w / 2, sy + pad + baseline_offset, face, char)
+        view:pressable(cx, sy + pad, cell_w, cell_h, function()
+            self.accents = nil
+            self:type(view, char)
+            view:refresh()
+        end, { outline = 4 })
+    end
 end
 
 function Keyboard:paintSuggestions(view, bb, x, w, ry, pw5_geometry)

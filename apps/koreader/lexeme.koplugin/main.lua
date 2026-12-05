@@ -93,6 +93,12 @@ PluginLoader.createPluginInstance = function(loader, plugin, attr)
     if plugin.name == "gestures" and attr and attr.document then return nil, "not used in a book" end
     return createPluginInstance(loader, plugin, attr)
 end
+-- The vocabulary's database stays open while the Kindle is awake; quitting closes it.
+local quit = UIManager.quit
+UIManager.quit = function(...)
+    require("lexeme/vocabulary").close()
+    return quit(...)
+end
 -- A book file this big opens without the spinner turning (see Lexeme:openBook).
 local BIG_BOOK_BYTES = 8 * 1024 * 1024
 -- The Kindle's FreeType never kerns, and errors when asked before a font has drawn a glyph,
@@ -234,6 +240,7 @@ function Lexeme:onSaveSettings()
 end
 
 function Lexeme:onSuspend()
+    require("lexeme/vocabulary").close()
     require("lexeme/footer").stopClock()
     require("lexeme/status").stopClock()
     require("lexeme/network").beforeSleep()

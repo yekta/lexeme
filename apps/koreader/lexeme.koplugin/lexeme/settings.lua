@@ -644,8 +644,14 @@ end
 
 function Settings:networksPage()
     local page = { title = "Wi-Fi networks", intro = "Choose a network to connect your Kindle to Wi-Fi." }
+    -- KOReader waits for the scan's results, up to 20 s; the toast's spinner turns meanwhile.
     local function scan()
-        local list = NetworkMgr:getNetworkList() or {}
+        local Toast = require("lexeme/toast")
+        local done = Toast.busy("Scanning for networks…")
+        local ok, list = pcall(NetworkMgr.getNetworkList, NetworkMgr)
+        done()
+        list = ok and list or {}
+        if #list == 0 then Toast.show("No Wi-Fi networks were found.") end
         table.sort(list, function(a, b)
             if a.connected ~= b.connected then return a.connected == true end
             return (a.signal_quality or 0) > (b.signal_quality or 0)

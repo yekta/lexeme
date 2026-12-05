@@ -314,7 +314,42 @@ local function isNoteNumber(ui, link)
     return ok and is_note
 end
 
+-- A web address as a QR code on a white screen, with white all round it for a phone's camera; a
+-- tap closes it.
+local QrScreen = View:extend{ url = nil }
+
+function QrScreen:init()
+    local size = math.floor(Screen:getWidth() * 0.6)
+    self.qr = require("ui/widget/qrwidget"):new{ text = self.url, width = size, height = size }
+    View.init(self)
+end
+
+function QrScreen:render(bb, x, y, w, h)
+    self:hit(x, y, w, h, function() self:close() end)
+    local size = self.qr:getSize()
+    local top = y + math.floor((h - size.h) / 2) - D.s(40)
+    self.qr:paintTo(bb, x + math.floor((w - size.w) / 2), top)
+    D.textCenter(bb, x + w / 2, top + size.h + D.s(100), D.face("regular", 32),
+        "Scan it with your phone to open the link.")
+end
+
+-- A web link. Amazon's "External Link" card opens it in the browser, which the Kindle doesn't have
+-- while KOReader is open, so Lexeme's offers the address as a QR code, to open on a phone.
+function Notes.showExternalLink(url)
+    require("lexeme/dialog"):new{
+        title = "External Link",
+        message = url,
+        break_anywhere = true,
+        ok_text = "Show QR code",
+        on_ok = function() QrScreen:new{ url = url }:show("full") end,
+    }:show()
+end
+
 function Notes.install(ui)
+    ui.link.onGoToExternalLink = function(_, url)
+        Notes.showExternalLink(url)
+        return true
+    end
     if not ui.rolling then return end
     ui.view:registerViewModule("lexeme_note_target", Target:new{ ui = ui })
 

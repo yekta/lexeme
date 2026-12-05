@@ -1,4 +1,5 @@
 -- The centred Kindle dialog: bold title, message, Cancel (unless `cancel_text` is false) and a primary button.
+-- `break_anywhere` breaks the message's lines between any two characters, for a web address.
 local Geom = require("ui/geometry")
 local Screen = require("device").screen
 local UIManager = require("ui/uimanager")
@@ -13,6 +14,7 @@ local Dialog = View:extend{
     ok_text = "OK",
     cancel_text = "Cancel",
     on_ok = nil,
+    break_anywhere = false,
 }
 
 -- Measured off Amazon's own dialogs (Restart Your Kindle?), in reference pixels.
@@ -42,9 +44,29 @@ function Dialog.button(view, bb, right, y, label, primary, on_tap)
     return x
 end
 
+-- `text` in at most `max_lines` lines of `width`, broken between any two characters.
+local function wrapAnywhere(face, text, width, max_lines)
+    local lines, line = {}, ""
+    for char in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+        if line ~= "" and D.width(face, line .. char) > width then
+            if #lines == max_lines - 1 then
+                line = line .. char
+            else
+                table.insert(lines, line)
+                line = char
+            end
+        else
+            line = line .. char
+        end
+    end
+    if line ~= "" then table.insert(lines, D.fit(face, line, width)) end
+    return lines
+end
+
 function Dialog:init()
     local w = D.s(WIDTH)
-    self.lines = D.wrap(D.face("regular", 32), self.message or "", w - D.s(2 * PAD), 6)
+    local wrap = self.break_anywhere and wrapAnywhere or D.wrap
+    self.lines = wrap(D.face("regular", 32), self.message or "", w - D.s(2 * PAD), 6)
     local h = D.s(MESSAGE_BASELINE + (#self.lines - 1) * LINE_PITCH + BUTTON_GAP_ABOVE + BUTTON_H + BOTTOM_PAD)
     self.region = Geom:new{
         x = math.floor((Screen:getWidth() - w) / 2),

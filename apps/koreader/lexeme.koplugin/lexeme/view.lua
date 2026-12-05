@@ -102,9 +102,11 @@ end
 
 -- A keyboard key: it acts as the finger goes down. Typing fast with two thumbs puts the next finger
 -- down before the last one lifts, and KOReader makes a tap of neither then, only a touch of each.
-function View:key(x, y, w, h, on_press, pressed)
+-- `on_hold` runs when the finger stays down (after the key has acted).
+function View:key(x, y, w, h, on_press, pressed, on_hold)
     self:pressable(x, y, w, h, on_press, pressed)
     self.hits[#self.hits].on_touch = true
+    self.hits[#self.hits].hold = on_hold
 end
 
 -- A key that, held down, goes on acting until the finger lifts, as the Kindle's delete key does.

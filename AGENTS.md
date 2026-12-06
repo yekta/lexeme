@@ -100,6 +100,8 @@ serves each client its slice (`pnpm dev:zero-cache` runs it locally).
   spent on you. Never leave it on.
 - After you make code changes, run `pnpm typecheck`, `pnpm lint` and
   `pnpm test` and fix what they raise.
+- When you're done, stop the dev servers, zero-cache, watchers, browsers and
+  any other processes you started. Leave nothing of yours running.
 
 ## Commit Messages
 

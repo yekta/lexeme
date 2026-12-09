@@ -9,11 +9,14 @@
 # With LEXEME_SERVER and LEXEME_TOKEN set, `on` points the Kindle at that Lexeme
 # (a dev stack) instead, and syncing to it stays on.
 # KINDLE_HOST is an ssh host, `kindle` by default.
+# With FRAMEWORK_STOP=1, KOReader starts with Amazon's framework stopped (kpm's
+# --framework_stop), for a Kindle that runs KOReader without it: exiting KOReader
+# brings the framework back, and the default start would leave it running.
 set -e
 HOST="${KINDLE_HOST:-kindle}"
 case "$1" in on | off | status) ;; *) echo "usage: dev-mode.sh on|off|status" >&2; exit 1 ;; esac
 
-ssh "$HOST" "MODE=$1 LEXEME_SERVER='${LEXEME_SERVER:-}' LEXEME_TOKEN='${LEXEME_TOKEN:-}' sh -s" <<'EOF'
+ssh "$HOST" "MODE=$1 LEXEME_SERVER='${LEXEME_SERVER:-}' LEXEME_TOKEN='${LEXEME_TOKEN:-}' FRAMEWORK_STOP='${FRAMEWORK_STOP:-}' sh -s" <<'EOF'
 set -e
 KO=/mnt/us/koreader
 SNAP=/mnt/us/lexeme-dev/snapshot
@@ -28,7 +31,11 @@ stop_koreader() {
 }
 
 start_koreader() {
-  nohup /var/local/kmc/bin/kpm launch koreader --asap >/dev/null 2>&1 &
+  if [ "$FRAMEWORK_STOP" = 1 ]; then
+    nohup /var/local/kmc/bin/kpm launch koreader --framework_stop </dev/null >/dev/null 2>&1 &
+  else
+    nohup /var/local/kmc/bin/kpm launch koreader --asap >/dev/null 2>&1 &
+  fi
 }
 
 set_flag() {

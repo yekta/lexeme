@@ -223,6 +223,33 @@ Lexeme tab; without one, words are marked Mastered and studied on Amazon's
 flashcards. Either way the list stays on the Kindle: what reaches Lexeme is
 KOReader's lookup history, as before.
 
+### Beyond the Kindle's own reader
+
+A few things Amazon's reader doesn't do:
+
+- **Recent books** on the reader's ⋮ menu lists the last five other books from
+  KOReader's history (`lexeme/recent.lua`) and opens one in place of the book
+  open, as Home would.
+- **Translate page** on the same menu sends the page's text to KOReader's
+  translation service, a paragraph at a time in pieces short enough for its
+  address, and shows the result on a screen of its own
+  (`lexeme/page_translation.lua`); its ⋮ changes the language.
+- **Export notes** on the notebook's ⋮, and **Export all notes** on Home's,
+  write highlights and notes with KOReader's exporter (`lexeme/export.lua`) as
+  Markdown, a web page or Amazon's My Clippings format, into `Exported Notes`
+  at the top of the Kindle's storage. A book's file is named after it, every
+  book's is `All books`; each export replaces the last. "All notes" are the
+  books opened in KOReader and Amazon's `My Clippings.txt`, whose highlights
+  get the plain highlight style KOReader's templates need.
+- **Brightness and warmth** follow a finger slid up or down along the left and
+  right edges of the page, as on a Kobo (`lexeme/edge_light.lua`), once
+  Settings > Screen and brightness turns it on (off by default). Only a slide
+  that starts in the outer tenth of the screen and goes mostly up or down
+  counts, below the top eighth (where a swipe down opens Quick Actions).
+- **Language** in the library's Filters lists the languages the books are in,
+  from coverbrowser's metadata, read in one query (asking book by book reads
+  every cover too: seconds instead of 0.2 s).
+
 ### Amazon reading history
 
 Settings > Integrations > Amazon > Import reading history reads `Kindle.zip`

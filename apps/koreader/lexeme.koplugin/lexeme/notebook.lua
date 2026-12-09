@@ -85,7 +85,11 @@ end
 function Notebook:render(bb, x, y, w, h)
     self.scrollbar = nil
     local title = self.ui.doc_props and self.ui.doc_props.display_title or ""
-    TitleBar.paint(self, bb, x, y, w, { title = title, on_back = function() self:close("flashui") end })
+    TitleBar.paint(self, bb, x, y, w, {
+        title = title,
+        on_back = function() self:close("flashui") end,
+        on_more = function(right, top) self:openMore(right, top) end,
+    })
 
     D.icon(bb, "settings-2", x + D.s(28), y + D.s(254), D.s(44), D.s(44))
     if self.filter ~= "all" then
@@ -198,6 +202,16 @@ function Notebook:openItemMenu(entry, right, top)
             end,
         },
     }
+    Menu:new{ items = items, right = right, top = top }:show()
+end
+
+-- Exporting the book's highlights and notes to a file.
+function Notebook:openMore(right, top)
+    local Export = require("lexeme/export")
+    local items = Export.items(self.ui, Export.book, "Export notes as ")
+    if not Export.bookHasNotes(self.ui) then
+        for _, item in ipairs(items) do item.enabled = false end
+    end
     Menu:new{ items = items, right = right, top = top }:show()
 end
 

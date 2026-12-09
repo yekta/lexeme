@@ -398,6 +398,16 @@ function Lexeme:homeMenuItems()
     return {
         { text = "Vocabulary Builder", callback = function() require("lexeme/vocabulary_screen").show(self.ui) end },
         { text = "Settings", callback = function() self:openSettings() end },
+        {
+            text = "Export all notes",
+            callback = function()
+                local Export = require("lexeme/export")
+                local Menu = require("lexeme/menu")
+                local Screen = require("device").screen
+                Menu:new{ items = Export.items(self.ui, Export.all, "Export all notes as "),
+                    right = Screen:getWidth() - D.px(37), top = D.px(223) }:show()
+            end,
+        },
         "-",
         {
             text = "Restart KOReader",

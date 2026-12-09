@@ -12,6 +12,7 @@ local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
 
 local AmazonLibrary = require("lexeme/amazon_library")
+local Languages = require("lexeme/languages")
 local LibraryCache = require("lexeme/library_cache")
 
 local Books = {}
@@ -58,7 +59,7 @@ local function bookMetadata(path, mtime, manager)
     local known = metadata[path]
     if known and known.mtime == mtime then return known.meta end
     local meta = manager:getBookInfo(path, false)
-    meta = meta and { title = meta.title, authors = meta.authors } or false
+    meta = meta and { title = meta.title, authors = meta.authors, language = meta.language or false } or false
     metadata[path] = { mtime = mtime, meta = meta }
     return meta
 end
@@ -327,11 +328,57 @@ end
 
 -- `filters` maps a group ("status", "kind") to the set of values it lets through;
 -- an empty set lets everything through.
+-- Every book's language as coverbrowser keeps it, { [path] = language or false }, read in one query
+-- when first needed: asking book by book reads each book's cover with it, seconds for a library.
+local stored_languages
+
+local function storedLanguages()
+    if stored_languages then return stored_languages end
+    stored_languages = {}
+    local manager = infoManager()
+    if not manager then return stored_languages end
+    local ok, err = pcall(function()
+        manager:openDbConnection()
+        local stmt = manager.db_conn:prepare("SELECT directory, filename, language FROM bookinfo")
+        for row in stmt:rows() do
+            if row[1] and row[2] then stored_languages[row[1] .. row[2]] = row[3] or false end
+        end
+        stmt:close()
+    end)
+    if not ok then require("logger").warn("Lexeme: book languages:", err) end
+    return stored_languages
+end
+
+-- The book's language as a code ("en", "tr", ...) from its metadata, or "other". Looked up the first
+-- time it's asked for (the library cache may hold metadata from before languages were kept) and kept
+-- with the book's metadata from then on.
+function Books.language(book)
+    if book.language then return book.language end
+    local known = metadata[book.path]
+    local meta = known and known.meta
+    if meta and meta.language == nil then
+        local language = storedLanguages()[book.path]
+        if language == nil then
+            local manager = infoManager()
+            local info = manager and manager:getBookInfo(book.path, false)
+            language = info and info.language or false
+        end
+        meta.language = language
+    end
+    book.language = meta and Languages.code(meta.language) or "other"
+    return book.language
+end
+
+local function valueOf(book, group)
+    if group == "status" then return Books.statusKey(book) end
+    if group == "language" then return Books.language(book) end
+    return book.kind
+end
+
 function Books.matches(book, filters)
     for group, set in pairs(filters or {}) do
         if next(set) then
-            local value = group == "status" and Books.statusKey(book) or book.kind
-            if not set[value] then return false end
+            if not set[valueOf(book, group)] then return false end
         end
     end
     return true
@@ -340,10 +387,26 @@ end
 function Books.count(list, group, value)
     local n = 0
     for _, book in ipairs(list) do
-        local v = group == "status" and Books.statusKey(book) or book.kind
-        if v == value then n = n + 1 end
+        if valueOf(book, group) == value then n = n + 1 end
     end
     return n
+end
+
+-- The languages the books are in, the most books first, "other" last: { { code, count } }.
+function Books.languages(list)
+    local counts = {}
+    for _, book in ipairs(list) do
+        local code = Books.language(book)
+        counts[code] = (counts[code] or 0) + 1
+    end
+    local out = {}
+    for code, count in pairs(counts) do table.insert(out, { code = code, count = count }) end
+    table.sort(out, function(a, b)
+        if (a.code == "other") ~= (b.code == "other") then return b.code == "other" end
+        if a.count ~= b.count then return a.count > b.count end
+        return a.code < b.code
+    end)
+    return out
 end
 
 function Books.query(list, filters, sort, descending)

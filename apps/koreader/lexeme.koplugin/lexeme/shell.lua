@@ -74,7 +74,7 @@ function Shell:init()
     View.init(self)
     self.tab = G_reader_settings:readSetting("lexeme_tab") or "home"
     self.page = self.tab == "library" and G_reader_settings:readSetting(LIBRARY_PAGE) or 1
-    self.filters = { status = {}, kind = savedKinds() }
+    self.filters = { status = {}, kind = savedKinds(), language = {} }
     self.sort = G_reader_settings:readSetting("lexeme_library_sort") or "recent"
     self.descending = G_reader_settings:nilOrTrue("lexeme_library_descending")
     self.layout = G_reader_settings:readSetting("lexeme_library_layout") or "grid"
@@ -195,7 +195,7 @@ function Shell:toggleFilter(group, key)
 end
 
 function Shell:clearFilters()
-    self.filters = { status = {}, kind = {} }
+    self.filters = { status = {}, kind = {}, language = {} }
     saveKinds(self.filters.kind)
     self.page = 1
     self:query()
@@ -203,7 +203,7 @@ function Shell:clearFilters()
 end
 
 function Shell:hasFilters()
-    return next(self.filters.status) ~= nil or next(self.filters.kind) ~= nil
+    return next(self.filters.status) ~= nil or next(self.filters.kind) ~= nil or next(self.filters.language) ~= nil
 end
 
 function Shell:toggleRead(book)

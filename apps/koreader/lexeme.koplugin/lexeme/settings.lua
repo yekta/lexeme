@@ -210,6 +210,15 @@ function Settings:readingPage()
                     end,
                 },
                 {
+                    title = "Mark words you're learning",
+                    subtitle = "Underline Vocabulary Builder's Learning words where they come up in a book.",
+                    toggle = G_reader_settings:isTrue("lexeme_vocabulary_marks"),
+                    tap = function()
+                        G_reader_settings:flipTrue("lexeme_vocabulary_marks")
+                        self:refresh()
+                    end,
+                },
+                {
                     title = "Hold to select",
                     subtitle = "Set how long to hold a word before it's selected.",
                     value = secondsLabel(holdMs()),

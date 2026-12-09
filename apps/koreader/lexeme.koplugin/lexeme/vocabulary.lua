@@ -47,6 +47,9 @@ CREATE TABLE IF NOT EXISTS deleted (id TEXT PRIMARY KEY, time INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS imported (source TEXT PRIMARY KEY, stamp TEXT);
 ]]
 
+-- Counts the changes to the list, so what's drawn from it (lexeme/vocab_marks.lua) knows to look again.
+Vocabulary.version = 0
+
 function Vocabulary.enabled()
     return G_reader_settings:nilOrTrue("lexeme_vocabulary_builder")
 end
@@ -132,6 +135,7 @@ local function write(fn)
         conn:exec("BEGIN;")
         local value = fn(conn)
         conn:exec("COMMIT;")
+        Vocabulary.version = Vocabulary.version + 1
         return value
     end)
     if not ok then
@@ -467,6 +471,25 @@ function Vocabulary.wordsInBook(title)
             WHERE b.title = ? COLLATE NOCASE;]], title)
     end)
     return rows and rows[1] and rows[1][1] or 0
+end
+
+-- The Learning words in `lang` (nil: every language), lowercased, with their headwords, as a set.
+function Vocabulary.learningSet(lang)
+    if lfs.attributes(PATH, "mode") ~= "file" then return {} end
+    local rows = read(function(conn)
+        return all(conn, [[SELECT word, stem FROM words
+            WHERE mastered = 0 AND (? = '' OR lang = ?)
+            AND EXISTS (SELECT 1 FROM lookups l WHERE l.word_id = words.id);]],
+            lang or "", lang or "")
+    end) or {}
+    local set = {}
+    for _, row in ipairs(rows) do
+        for i = 1, 2 do
+            local word = type(row[i]) == "string" and lower(row[i]) or ""
+            if #word > 1 then set[word] = true end
+        end
+    end
+    return set
 end
 
 -- The words for the grid: { id, word, stem, lang, mastered, last, count }.

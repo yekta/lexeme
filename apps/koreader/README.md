@@ -249,6 +249,14 @@ A few things Amazon's reader doesn't do:
 - **Language** in the library's Filters lists the languages the books are in,
   from coverbrowser's metadata, read in one query (asking book by book reads
   every cover too: seconds instead of 0.2 s).
+- **Mark words you're learning** (Settings > Reading options, off by default)
+  draws a dotted line under Vocabulary Builder's Learning words in the book's
+  language (`lexeme/vocab_marks.lua`). A page's text is checked against them
+  first and only a page that has one is walked word by word; what was found is
+  kept per page, and the next page's words are found a second after a page is
+  shown. Measured on a French book with 1,551 Learning words (115–150 marks a
+  page): about 90 ms to find a page's words, done ahead of the page turn, and
+  16–23 ms to draw them on it. Page view only.
 
 ### Amazon reading history
 

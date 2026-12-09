@@ -118,6 +118,7 @@ function Reader.install(ui)
     -- Selections and highlights look like the Kindle's: no fill on selected text, marks
     -- around it instead, and highlights in the Kindle's grey.
     ui.view:registerViewModule("lexeme_marks", Marks:new{ ui = ui })
+    ui.view:registerViewModule("lexeme_vocab_marks", require("lexeme/vocab_marks"):new{ ui = ui })
     ui.view.drawTempHighlight = function() end
     ui.view.highlight.lighten_factor = 71 / 255
     local draw_highlight_rect = ui.view.drawHighlightRect

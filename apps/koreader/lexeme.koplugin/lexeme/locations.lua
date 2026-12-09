@@ -845,8 +845,27 @@ function Locations.replacesPages(ui)
     return book(ui).index ~= nil
 end
 
--- The print edition's page at the current page, from a converted book's print pages, and the last
--- one; nil without any. A binary search places only the few it compares.
+--[[
+The print edition's page count, from its page labels in order (`labelOf(i)` for i = 1..count): its
+highest numbered page. Plates and inserts numbered i, ii... can sit among the pages and after the
+last one, which would otherwise make it "Page 12 of vi". A last label that's a number is taken as it
+is, without reading the rest; a book with no numbered page gives its last label.
+]]
+function Locations.lastPage(count, labelOf)
+    if count < 1 then return nil end
+    local last = labelOf(count)
+    if type(last) == "string" and last:match("^%d+$") then return last end
+    local highest
+    for i = 1, count do
+        local label = labelOf(i)
+        local n = type(label) == "string" and label:match("^%d+$") and tonumber(label)
+        if n and (not highest or n > highest) then highest = n end
+    end
+    return highest and tostring(highest) or last
+end
+
+-- The print edition's page at the current page, from a converted book's print pages, and its page
+-- count (Locations.lastPage); nil without any. A binary search places only the few it compares.
 function Locations.printPage(ui)
     local document = ui.document
     if not (ui.rolling and document and ui.doc_settings) then return nil end
@@ -870,7 +889,11 @@ function Locations.printPage(ui)
         end)
         cache.labels[page] = found > 0 and map[found].label or false
     end
-    return cache.labels[page] or nil, map[#map].label
+    if entry.print_count_of ~= map then
+        entry.print_count_of = map
+        entry.print_count = Locations.lastPage(#map, function(i) return map[i].label end)
+    end
+    return cache.labels[page] or nil, entry.print_count
 end
 
 return Locations

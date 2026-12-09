@@ -22,7 +22,9 @@ The scripts reach the Kindle over SSH. Set `KINDLE_HOST` to an SSH host
   and resumes syncing; `status` says which is on. To test what talks to
   Lexeme (syncing, studying), run a dev stack and turn dev mode on with
   `LEXEME_SERVER=http://<this machine>:<port> LEXEME_TOKEN=lx_…`: the Kindle
-  uses that server, with syncing on, until `off`.
+  uses that server, with syncing on, until `off`. On a Kindle that runs
+  KOReader with Amazon's framework stopped, add `FRAMEWORK_STOP=1` to both
+  `on` and `off`, or KOReader comes back on top of the framework.
 - To keep the Kindle from going to sleep on its own, for long unattended runs,
   create `/mnt/us/lexeme-dev/stay-awake` on it; the power button still puts it
   to sleep. Delete the file to let it sleep on its own again. Dev mode does

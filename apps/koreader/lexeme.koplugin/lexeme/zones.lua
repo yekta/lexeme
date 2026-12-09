@@ -5,6 +5,7 @@ local Screen = require("device").screen
 local UIManager = require("ui/uimanager")
 
 local D = require("lexeme/draw")
+local EdgeLight = require("lexeme/edge_light")
 local Footer = require("lexeme/footer")
 local Layout = require("lexeme/layout")
 
@@ -114,6 +115,18 @@ function Zones.install(ui)
             overrides = { "readerhighlight_hold" },
             handler = function(ges) return holdOutsideText(ui, ges) end,
         },
+    })
+    -- Sliding up or down along an edge sets the light; anything else there goes on as before.
+    local moves = { "readermenu_swipe", "readermenu_ext_swipe", "readermenu_pan", "readermenu_ext_pan",
+        "readerconfigmenu_swipe", "readerconfigmenu_ext_swipe", "readerconfigmenu_pan", "readerconfigmenu_ext_pan",
+        "rolling_swipe", "rolling_pan", "rolling_pan_release", "paging_swipe", "paging_pan", "paging_pan_release" }
+    ui:registerTouchZones({
+        { id = "lexeme_light_pan", ges = "pan", screen_zone = EVERYWHERE, overrides = moves,
+            handler = function(ges) return EdgeLight.onPan(ges) end },
+        { id = "lexeme_light_pan_release", ges = "pan_release", screen_zone = EVERYWHERE, overrides = moves,
+            handler = function() return EdgeLight.onPanRelease() end },
+        { id = "lexeme_light_swipe", ges = "swipe", screen_zone = EVERYWHERE, overrides = moves,
+            handler = function(ges) return EdgeLight.onSwipe(ges) end },
     })
     if ui.rolling then
         ui:registerTouchZones({

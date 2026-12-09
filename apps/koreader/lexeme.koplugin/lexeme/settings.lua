@@ -868,6 +868,16 @@ function Settings:screenPage()
                     tap = function() require("lexeme/quick"):new{}:show() end,
                     chevron = true,
                 },
+                {
+                    title = "Slide along the edges for light",
+                    subtitle = "Slide a finger up or down the left edge of a page for brightness, "
+                        .. "the right edge for warmth.",
+                    toggle = G_reader_settings:isTrue("lexeme_edge_light"),
+                    tap = function()
+                        G_reader_settings:flipTrue("lexeme_edge_light")
+                        self:refresh()
+                    end,
+                },
             }
         end,
         note = "You can also adjust brightness, warmth, and appearance mode in Quick Actions by tapping or swiping "

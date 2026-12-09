@@ -1,4 +1,5 @@
 -- The library's bottom sheets: Sort by, Filters, and a book's actions.
+local Screen = require("device").screen
 local UIManager = require("ui/uimanager")
 
 local Books = require("lexeme/books")
@@ -87,10 +88,62 @@ local FILTER_GROUPS = {
     },
 }
 
+-- The books' languages as a group, when they're in more than one.
+local function languageGroup(list)
+    local Languages = require("lexeme/languages")
+    local languages = Books.languages(list)
+    if #languages < 2 then return nil end
+    local values = {}
+    for _, l in ipairs(languages) do
+        table.insert(values, { key = l.code, label = l.code == "other" and "Other" or Languages.name(l.code) })
+    end
+    return { group = "language", label = "Language", values = values }
+end
+
+local function filterGroups(shell)
+    local groups = { FILTER_GROUPS[1], FILTER_GROUPS[2] }
+    local language = languageGroup(shell.all)
+    if language then table.insert(groups, language) end
+    return groups
+end
+
+-- How far down chipRows would end, without drawing.
+local function chipRowsBottom(x, y, w, labels)
+    local cx, cy = x + D.s(59), y
+    local face = D.face("regular", 32)
+    for _, label in ipairs(labels) do
+        local cw = D.width(face, label) + D.s(66)
+        if cx + cw > x + w - D.s(40) then
+            cx, cy = x + D.s(59), cy + D.s(94)
+        end
+        cx = cx + cw + D.s(15)
+    end
+    return cy + D.s(79)
+end
+
+local function chipLabel(shell, group, value)
+    local count = Books.count(shell.all, group.group, value.key)
+    return value.label .. " (" .. count .. ")", count
+end
+
 M.FilterSheet = Sheet:extend{
     shell = nil,
     height = 1696 - 738,
 }
+
+-- As tall as the Kindle's, or taller when the languages need the room.
+function M.FilterSheet:init()
+    self.groups = filterGroups(self.shell)
+    local y, w = D.s(208), Screen:getWidth()
+    for _, group in ipairs(self.groups) do
+        local labels = {}
+        for _, value in ipairs(group.values) do table.insert(labels, (chipLabel(self.shell, group, value))) end
+        y = chipRowsBottom(0, y + D.s(115), w, labels) + D.s(38)
+    end
+    local reference = math.ceil(y * 1000 / D.s(1000))
+    self.height = math.min(1696 - 120, math.max(M.FilterSheet.height, reference + 40))
+    Sheet.init(self)
+end
 
 function M.FilterSheet:renderContent(bb, x, top, w)
     local shell = self.shell
@@ -107,13 +160,14 @@ function M.FilterSheet:renderContent(bb, x, top, w)
     D.rect(bb, x + D.s(5), top + D.s(205), w - D.s(12), D.s(3))
 
     local y = top + D.s(208)
-    for i, group in ipairs(FILTER_GROUPS) do
+    local groups = self.groups
+    for i, group in ipairs(groups) do
         D.text(bb, x + D.s(42), y + D.s(77), D.face("bold", 34), group.label)
         local chips = {}
         for _, value in ipairs(group.values) do
-            local count = Books.count(shell.all, group.group, value.key)
+            local label, count = chipLabel(shell, group, value)
             table.insert(chips, {
-                label = value.label .. " (" .. count .. ")",
+                label = label,
                 selected = shell.filters[group.group][value.key] == true,
                 enabled = count > 0,
                 on_tap = function()
@@ -123,7 +177,7 @@ function M.FilterSheet:renderContent(bb, x, top, w)
             })
         end
         y = chipRows(self, bb, x, y + D.s(115), w, chips) + D.s(38)
-        if i < #FILTER_GROUPS then
+        if i < #groups then
             D.rect(bb, x + D.s(5), y, w - D.s(12), D.s(2), D.gray(136))
         end
     end

@@ -38,6 +38,12 @@ local function actions(ui)
                     text = "About this book",
                     callback = function() require("lexeme/about").open(ui.document.file, ui) end,
                 },
+                {
+                    text = "Recent books",
+                    enabled = #require("lexeme/recent").paths(ui.document.file, 1) > 0,
+                    callback = function() require("lexeme/recent").show(ui) end,
+                },
+                { text = "Translate page", callback = function() require("lexeme/page_translation").open(ui) end },
                 { text = "Settings", callback = function() require("lexeme/settings").show() end },
             }
         end,

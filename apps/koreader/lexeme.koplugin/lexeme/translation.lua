@@ -142,6 +142,53 @@ function Translation.fetch(text, source, target)
     return d
 end
 
+-- Longest piece of a page sent at once, in bytes: the text goes in the address, three characters
+-- for each byte that isn't a plain letter, and the service turns away very long ones.
+local MAX_PIECE = 1800
+
+local function paragraphsOf(text)
+    local out = {}
+    for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+        line = line:gsub("^%s+", ""):gsub("%s+$", "")
+        if line ~= "" then table.insert(out, line) end
+    end
+    return out
+end
+
+--[[
+A page of text translated as plain paragraphs, sent in pieces of whole paragraphs. Meant to run in
+a subprocess. Returns { source = detected language, paragraphs = { ... } }, or { error = reason }.
+]]
+function Translation.fetchText(text, source, target)
+    local translator = setmetatable({ trans_params = util.tableDeepCopy(Translator.trans_params) },
+        { __index = Translator })
+    translator.trans_params.dt = { "t" }
+    local pieces, piece, size = {}, {}, 0
+    for _, paragraph in ipairs(paragraphsOf(text)) do
+        if size + #paragraph > MAX_PIECE and #piece > 0 then
+            table.insert(pieces, piece)
+            piece, size = {}, 0
+        end
+        table.insert(piece, paragraph)
+        size = size + #paragraph + 1
+    end
+    if #piece > 0 then table.insert(pieces, piece) end
+    local out = { paragraphs = {} }
+    for _, p in ipairs(pieces) do
+        local ok, result = pcall(translator.loadPage, translator, table.concat(p, "\n"), target, source)
+        if not ok then return { error = "offline" } end
+        if type(result) ~= "table" then return { error = "failed" } end
+        out.source = out.source or str(result[3])
+        local parts = {}
+        for _, segment in ipairs(items(result[1])) do
+            if type(segment) == "table" and str(segment[1]) then table.insert(parts, segment[1]) end
+        end
+        for _, line in ipairs(paragraphsOf(table.concat(parts, ""))) do table.insert(out.paragraphs, line) end
+    end
+    if #out.paragraphs == 0 then return { error = "failed" } end
+    return out
+end
+
 -- Layout ----------------------------------------------------------------------------------
 -- The tab is drawn with Lexeme's own text drawing, as the rest of the interface is: MuPDF, which
 -- draws the dictionary's HTML, can't load fonts from memory with the Kindle's FreeType, so it
@@ -238,6 +285,20 @@ function Translation.paragraphs(d, source, target)
         table.insert(out, { rule = true, gap = 24 })
         add({ run("bold", "Examples", nil, 32) }, { gap = 6, heading = true })
         for _, ex in ipairs(d.examples) do add(exampleRuns(ex), { indent = 6, hang = true, gap = 6 }) end
+    end
+    return out
+end
+
+-- A translated page as paragraphs for Translation.pages: the languages, then the text.
+function Translation.pageParagraphs(d, source, target)
+    local lang = d.source or source
+    local from = lang == AUTODETECT and "Detected language" or Translation.languageName(lang)
+    local out = {
+        { runs = { run("regular", from .. " → " .. Translation.languageName(target), "gray", 26) },
+            indent = 0, gap = 0 },
+    }
+    for i, paragraph in ipairs(d.paragraphs) do
+        table.insert(out, { runs = { run("regular", paragraph, nil, 34) }, indent = 0, gap = i == 1 and 18 or 14 })
     end
     return out
 end

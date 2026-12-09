@@ -26,6 +26,26 @@ function Progress.pageLabel(ui)
     return tostring(Progress.page(ui))
 end
 
+-- A book's own page list can end in plates numbered i, ii...: its count is then its highest
+-- numbered page (Locations.lastPage), found once per book, as KOReader builds the list afresh at
+-- every call.
+local page_counts = setmetatable({}, { __mode = "k" })
+
+local function lastNumberedPage(ui, last)
+    local document = ui.document
+    local known = page_counts[document]
+    if known == nil then
+        local ok, list = pcall(document.getPageMap, document)
+        local pagemap = ui.pagemap
+        known = ok and type(list) == "table" and require("lexeme/locations").lastPage(#list, function(i)
+            local label = list[i] and list[i].label
+            return label and pagemap:cleanPageLabel(label) or nil
+        end) or last
+        page_counts[document] = known
+    end
+    return known
+end
+
 function Progress.pageCountLabel(ui)
     local Locations = require("lexeme/locations")
     if Locations.replacesPages(ui) then
@@ -34,6 +54,7 @@ function Progress.pageCountLabel(ui)
     local pagemap = ui.pagemap
     if pagemap and pagemap.has_pagemap then
         local label = pagemap:getLastPageLabel(true)
+        if label and not label:match("^%d+$") then label = lastNumberedPage(ui, label) end
         if label and label ~= "" then return label end
     end
     return tostring(Progress.pageCount(ui))

@@ -444,8 +444,11 @@ function Toolbar:jump(page)
     self:refresh()
 end
 
+-- Each open book's actions, kept when the reader opens, so the toolbar can come back after a jump
+-- from a view it didn't open.
+Toolbar.actions_for = setmetatable({}, { __mode = "k" })
+
 function Toolbar.show(ui, actions)
-    Toolbar.actions_for = Toolbar.actions_for or setmetatable({}, { __mode = "k" })
     actions = actions or Toolbar.actions_for[ui]
     Toolbar.actions_for[ui] = actions
     local toolbar = Toolbar:new{ ui = ui, actions = actions, region = nil }

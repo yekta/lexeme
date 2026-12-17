@@ -102,6 +102,7 @@ function Reader.install(ui)
     ui.view.flipping.paintTo = function() end
 
     local toolbar_actions = actions(ui)
+    Toolbar.actions_for[ui] = toolbar_actions
     local function showToolbar()
         Toolbar.show(ui, toolbar_actions)
         return true

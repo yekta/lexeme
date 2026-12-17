@@ -252,8 +252,7 @@ function GoTo.jump(ui, go)
 end
 
 function GoTo.show(ui)
-    local actions = Toolbar.actions_for and Toolbar.actions_for[ui]
-    UIManager:show(GoTo:new{ ui = ui, actions = actions }, "ui")
+    UIManager:show(GoTo:new{ ui = ui, actions = Toolbar.actions_for[ui] }, "ui")
 end
 
 return GoTo

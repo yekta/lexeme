@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "lint": "luacheck lexeme.koplugin",
+    "lint": "luacheck lexeme.koplugin spec",
+    "spec": "lua spec/backstack_spec.lua",
     "deploy": "sh scripts/deploy.sh"
   }
 }

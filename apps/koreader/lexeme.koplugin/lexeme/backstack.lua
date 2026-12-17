@@ -1,12 +1,12 @@
 --[[
 "Back to loc 2,147", as the Kindle's reader offers it in the toolbar after a jump: from the table of
-contents, the location slider, Go to, a search result or a note.
+contents, the location slider, Go to, a search result or the notebook.
 
 - The reading spot is where the book opened. It has a dot on the slider; nothing else does (Amazon's
   reader adds none for the places a jump visits).
-- The first jump keeps the place it left to go back to, unless that's the reading spot. Later jumps
-  keep that same place, however many places they visit and however far the reader reads at them:
-  skimming through the book never loses where the reader was.
+- The first jump keeps the place it left to go back to, even the reading spot. Later jumps keep that
+  same place, however many places they visit and however far the reader reads at them: skimming
+  through the book (or from note to note) never loses where the reader was.
 - The button goes back to that place, or to the reading spot when there is none and the page isn't it.
 - Going back keeps the place left, to go back to in turn, if the reader had settled there (turned a
   page to it, or got to it by a link) rather than only jumped to it. A jump from where they went back
@@ -67,15 +67,13 @@ local function move(ui, s, go)
     if not ok then error(err) end
 end
 
--- Runs `go`, a jump away from here (the table of contents, the slider, Go to, a search result).
+-- Runs `go`, a jump away from here (the table of contents, the slider, Go to, a search result, a note).
 function Back.jump(ui, go)
     local s = state(ui)
     if not s then return go() end
     if not s.home then s.home = here(ui) end
     if not s.back or s.swap then
-        local left = here(ui)
-        s.back = not samePage(ui, left, s.home) and left or nil
-        s.swap = false
+        s.back, s.swap = here(ui), false
     end
     move(ui, s, go)
     s.settled = false

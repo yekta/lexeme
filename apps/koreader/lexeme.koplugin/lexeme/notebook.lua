@@ -167,10 +167,11 @@ function Notebook:render(bb, x, y, w, h)
         count = #screens, go = function(screen) self:showScreen(screen) end })
 end
 
+-- As from Go To: the toolbar comes back over the note, with "Back to" the place left.
 function Notebook:goTo(item)
     self:close("flashui")
     self.ui.link:addCurrentLocationToStack()
-    require("lexeme/backstack").jump(self.ui, function() self.ui.bookmark:gotoBookmark(item.page, item.pos0) end)
+    require("lexeme/goto").jump(self.ui, function() self.ui.bookmark:gotoBookmark(item.page, item.pos0) end)
 end
 
 function Notebook:openFilter()

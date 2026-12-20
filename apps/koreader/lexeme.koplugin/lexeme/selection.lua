@@ -528,8 +528,8 @@ function Selection:wikipediaPages(w, h)
         local paragraphs = {
             { runs = { { kind = "bold", text = page.title, em = 36 } }, indent = 0, gap = 0 },
         }
-        for text in page.extract:gmatch("[^\n]+") do
-            text = util.trim(text)
+        for line in page.extract:gmatch("[^\n]+") do
+            local text = util.trim(line)
             if text ~= "" then
                 table.insert(paragraphs,
                     { runs = { { kind = "regular", text = text, em = 30 } }, indent = 0, gap = 12 })

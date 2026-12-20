@@ -70,7 +70,10 @@ function HeldImage.install(ui)
         end
         if not ((data and size) or scalable) then return end
         local skipped
-        if HeldImage.underFinger(doc, pos) == false then skipped = "not under the finger" end
+        -- A page's range is what's on the screen only in page view; in scroll view it's left to crengine.
+        if ui.view.view_mode == "page" and HeldImage.underFinger(doc, pos) == false then
+            skipped = "not under the finger"
+        end
         local image = not skipped and CreDocument.getImageFromPosition(doc, pos, want_frames, accept_scalable)
         if image and HeldImage.thin(image) then skipped = "a rule or a spacer" end
         if not skipped then return image end

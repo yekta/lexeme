@@ -15,6 +15,7 @@ local Button = require("lexeme/button")
 local D = require("lexeme/draw")
 local Definition = require("lexeme/definition")
 local HandleDrag = require("lexeme/handle_drag")
+local Marks = require("lexeme/marks")
 local Headwords = require("lexeme/headwords")
 local Languages = require("lexeme/languages")
 local Menu = require("lexeme/menu")
@@ -830,16 +831,36 @@ function Selection:dragTo(pos)
         selected = self.ui.document:getTextFromPositions(start_pos, end_pos)
     end
     if not (selected and selected.sboxes and #selected.sboxes > 0) then return end
+    --[[
+    Every touch report comes here, dozens a second. The page is drawn again only when the selection
+    changes, as KOReader does for its own drags, and only the rows the marks were and are on are
+    refreshed. A redraw paints the page, then the marks, the clock and the footer over it; redrawn
+    and refreshed whole at every report, faster than the screen could show it, the screen kept
+    showing the page between the two: underlines, clock and footer blinked.
+    ]]
+    local was = hl.selected_text
+    local same = was and selected.pos0 and was.pos0 == selected.pos0 and was.pos1 == selected.pos1
+    if self.drag_painted and same then return end
+    local before = Marks.rows(self.ui)
     hl.selected_text = selected
     self.boxes = selected.sboxes
     self.highlight_index = nil
-    UIManager:setDirty(self.ui.dialog, "ui")
-    self:refresh()
+    if self.drag_painted then
+        local after = Marks.rows(self.ui)
+        local rows = before and after and before:combine(after) or after or before
+        UIManager:setDirty(self.ui.dialog, "ui", rows)
+    else
+        -- The first takes the toolbar and the sheet away, until the finger lifts.
+        self.drag_painted = true
+        UIManager:setDirty(self.ui.dialog, "ui")
+        self:refresh()
+    end
 end
 
 function Selection:endDrag()
     self.dragging = nil
     self.handle_drag = nil
+    self.drag_painted = nil
     local selected = self.ui.highlight.selected_text
     if not (selected and selected.text) then return end
     local text = util.cleanupSelectedText(selected.text)
@@ -875,6 +896,7 @@ function Selection:startDrag(pos)
     local which = self:handleAt(pos)
     if not which then return false end
     self.dragging = which
+    self.drag_painted = nil
     self.drag_start, self.drag_end = self:ends()
     -- The end keeps its offset from the finger, and its line until the finger is well past it.
     local selected_now = self.ui.highlight.selected_text or {}

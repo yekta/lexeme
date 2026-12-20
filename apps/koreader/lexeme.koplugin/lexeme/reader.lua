@@ -171,6 +171,8 @@ function Reader.install(ui)
     ui.highlight.onHold = function(self, arg, ges)
         self.lexeme_holding = true
         local handled = on_hold(self, arg, ges)
+        -- Nothing held (a picture opened instead): no release comes here to end the hold.
+        if not self.hold_pos then self.lexeme_holding = nil end
         -- KOReader gives a held word one box around all of it, which for a word hyphenated
         -- across two lines covers both lines whole; it gets one box per line instead.
         local selected = self.selected_text
@@ -182,6 +184,12 @@ function Reader.install(ui)
         return handled
     end
     ui.highlight.onHoldRelease = function(self)
+        -- A word held long is still looked up, as on a Kindle: KOReader would show the toolbar.
+        if self.is_word_selection and self.long_hold_reached then
+            self.long_hold_reached = false
+            -- KOReader's long-hold mark in the corner goes, as it would have.
+            UIManager:setDirty(self.dialog, "ui", self.view.flipping:getRefreshRegion())
+        end
         if self.lexeme_holding then
             self.lexeme_holding = nil
             Marks.refresh(ui)
@@ -209,12 +217,18 @@ function Reader.install(ui)
     end
     -- Vocabulary Builder keeps the word with the sentence it was read in, once the sheet is up.
     local function showResults(dict, word, results, boxes, close_cb, sentence, pos)
-        UIManager:nextTick(function() Vocabulary.record(ui, word, results, sentence, pos) end)
         local searching = dict.lookup_progress_msg
         dict.lookup_progress_msg = nil
-        local opts = { word = word, results = results, boxes = boxes, close_cb = close_cb,
-            highlight_index = ui.highlight.lexeme_tapped_index }
+        -- A look-up cancelled, let go for another selection, or that couldn't run isn't a word read.
+        local dropped = searching and (searching.closed or not searching.searching or searching.lookup_failed)
+        if not dropped then
+            UIManager:nextTick(function() Vocabulary.record(ui, word, results, sentence, pos) end)
+        end
+        local index = ui.highlight.lexeme_tapped_index
+        if searching then index = searching.highlight_index end
         ui.highlight.lexeme_tapped_index = nil
+        local opts = { word = word, results = results, boxes = boxes, close_cb = close_cb,
+            highlight_index = index }
         if searching then return searching:found(opts) end
         Selection.show(ui, opts)
     end
@@ -232,13 +246,17 @@ function Reader.install(ui)
     end
     -- The dictionary runs as a process of its own. One that can't be started (the Kindle short of
     -- memory) came back as if the reader had cancelled the look-up at once: KOReader cleared the
-    -- selection and the sheet went on searching for good. It's tried again once KOReader has given
-    -- its spare memory back, and then the sheet says what happened.
+    -- selection and the sheet went on searching for good. Or it came back with nothing at all, not
+    -- even the empty list the dictionary gives for a word it doesn't have, and the sheet said no
+    -- definition was found. It's tried again once KOReader has given its spare memory back, and
+    -- then the sheet says what happened.
     local raw_sdcv = ui.dictionary.rawSdcv
     ui.dictionary.rawSdcv = function(dict, words, dict_names, fuzzy_search, sheet)
         local cancelled, results = raw_sdcv(dict, words, dict_names, fuzzy_search, sheet)
         local function failed()
-            return cancelled and type(sheet) == "table" and sheet.searching and not sheet.closed
+            if not (type(sheet) == "table" and sheet.searching and not sheet.closed) then return false end
+            -- No list at all is KOReader's word for no dictionaries installed.
+            return cancelled or (type(results) == "table" and #results == 0)
         end
         if not failed() then return cancelled, results end
         require("lexeme/memory").giveBack(true)

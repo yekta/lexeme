@@ -15,6 +15,9 @@ local Toast = View:extend{
     spinning = false,
     takes_all_taps = false,
     background = false,
+    -- KOReader sends taps on to the page under a toast; under any other window they'd go nowhere
+    -- while it's up.
+    toast = true,
 }
 
 function Toast:init()

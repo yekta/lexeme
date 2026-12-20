@@ -14,6 +14,7 @@ local Across = require("lexeme/across")
 local Button = require("lexeme/button")
 local D = require("lexeme/draw")
 local Definition = require("lexeme/definition")
+local HandleDrag = require("lexeme/handle_drag")
 local Headwords = require("lexeme/headwords")
 local Languages = require("lexeme/languages")
 local Menu = require("lexeme/menu")
@@ -61,14 +62,34 @@ function Selection:init()
     self.ges_events.LexemeMultiSwipe = { GestureRange:new{ ges = "multiswipe", range = full } }
 end
 
--- A lookup still running is cancelled with its sheet.
-function Selection:stopSearching()
-    self.closed = true
+-- A look-up still running is let go, and what it finds is dropped. KOReader clears the selection
+-- when a look-up is cancelled within 3 seconds of starting; one kept is taken out of its hands first.
+-- The cancel runs the rest of the look-up at once, so by its end KOReader is done with this sheet.
+function Selection:dropLookup(keep_selection)
     local cancel = self.dismiss_callback
     self.dismiss_callback = nil
-    if cancel then cancel() end
+    if not cancel then return end
+    local dict = self.ui.dictionary
+    if keep_selection then dict.highlight = nil end
+    cancel()
+    if dict.lookup_progress_msg == self then dict.lookup_progress_msg = nil end
+end
+
+-- A lookup still running is cancelled with its sheet.
+function Selection:stopSearching(keep_selection)
+    self.closed = true
+    self:dropLookup(keep_selection)
     self:stopTranslating()
     self:stopWikipedia()
+end
+
+-- The highlight tapped, while it is still the one selected. A look-up cancelled before its sheet
+-- showed the definition would otherwise hand it to the next word looked up, and the A would
+-- delete that highlight instead of making one.
+function Selection.tappedHighlight(ui, index)
+    local item = index and ui.annotation.annotations[index]
+    local selected = ui.highlight.selected_text
+    if item and selected and item.pos0 == selected.pos0 and item.pos1 == selected.pos1 then return index end
 end
 
 function Selection:close(refresh)
@@ -199,7 +220,7 @@ end
 function Selection:closeKeepingSelection()
     if self.html then self.html:free() end
     View.close(self, "ui")
-    self:stopSearching()
+    self:stopSearching(true)
 end
 
 -- The selected text, or the word looked up.
@@ -252,8 +273,9 @@ local function saveSelection(ui)
 end
 
 function Selection:highlight()
-    if self.highlight_index then
-        self.ui.highlight:deleteHighlight(self.highlight_index)
+    local index = Selection.tappedHighlight(self.ui, self.highlight_index)
+    if index then
+        self.ui.highlight:deleteHighlight(index)
     else
         saveSelection(self.ui)
     end
@@ -265,11 +287,12 @@ end
 function Selection:note()
     local annotations = self.ui.annotation.annotations
     local before = #annotations
-    local index = self.highlight_index or saveSelection(self.ui)
+    local tapped = Selection.tappedHighlight(self.ui, self.highlight_index)
+    local index = tapped or saveSelection(self.ui)
     local item = index and annotations[index]
     self:close("ui")
     if not item then return end
-    local created = not self.highlight_index and #annotations == before + 1
+    local created = not tapped and #annotations == before + 1
     require("lexeme/note_editor").show(self.ui, index, created)
 end
 
@@ -342,7 +365,11 @@ function Selection:paintSheet(bb, x, w)
     local sheet_top, sheet_bottom = self:sheetSpan()
     -- Everything from the tabs to the footer sits at the same place relative to this.
     local block = at_top and D.s(SHEET_TOP - TOP_SHIFT) or sheet_top
-    self:hit(x, sheet_top, w, sheet_bottom - sheet_top, function() end)
+    -- The sheet keeps taps from the page under it. While it is still searching, a tap on it lets the
+    -- look-up go, as a tap on the page does: a word held by mistake needn't be waited out.
+    self:hit(x, sheet_top, w, sheet_bottom - sheet_top, function()
+        if self.searching and self.tab == DICTIONARY then self:close() end
+    end)
     D.rect(bb, x, sheet_top, w, sheet_bottom - sheet_top, D.WHITE)
     local edge_y = at_top and sheet_bottom - D.s(9) or sheet_top
     local handle_y = at_top and sheet_bottom - D.s(52) or sheet_top + D.s(52)
@@ -792,6 +819,7 @@ end
 
 function Selection:dragTo(pos)
     local hl = self.ui.highlight
+    if self.handle_drag then pos = HandleDrag.target(self.handle_drag, pos) end
     local selected
     if self.drag_anchor then
         -- The other end is on another page: the selection is made from it.
@@ -811,9 +839,15 @@ end
 
 function Selection:endDrag()
     self.dragging = nil
+    self.handle_drag = nil
     local selected = self.ui.highlight.selected_text
     if not (selected and selected.text) then return end
     local text = util.cleanupSelectedText(selected.text)
+    -- A word still being looked up isn't the selection any more: its definition would come in for it.
+    if self.searching then
+        self.searching = false
+        self:dropLookup(true)
+    end
     -- On the Translate tab the new selection is translated in its place.
     if (self.tab == TRANSLATE or self.tab == WIKIPEDIA) and text ~= "" then
         local tab = self.tab
@@ -842,6 +876,17 @@ function Selection:startDrag(pos)
     if not which then return false end
     self.dragging = which
     self.drag_start, self.drag_end = self:ends()
+    -- The end keeps its offset from the finger, and its line until the finger is well past it.
+    local selected_now = self.ui.highlight.selected_text or {}
+    local at = HandleDrag.wordMiddle(self.ui.document, selected_now.pos0, selected_now.pos1, which == "end")
+        or (which == "end" and self.drag_end or self.drag_start)
+    -- In scroll view the screen isn't a page: the end goes where the finger points, as before.
+    local rows = {}
+    if self.ui.view.view_mode == "page" then
+        local ok, page_rows = pcall(HandleDrag.pageRows, self.ui.document)
+        if ok then rows = page_rows end
+    end
+    self.handle_drag = HandleDrag.start(rows, at, pos)
     local has_start, has_end = self:shownEnds()
     local selected = self.ui.highlight.selected_text
     self.drag_anchor = nil
@@ -1001,24 +1046,28 @@ end
 
 -- The sheet as the Kindle opens it while it looks the word up; `found` fills it in.
 function Selection.showSearching(ui, word)
+    -- The highlight tapped goes with this look-up only, cancelled or not.
+    local tapped = ui.highlight.lexeme_tapped_index
+    ui.highlight.lexeme_tapped_index = nil
     local selection = Selection:new{
         ui = ui,
         word = word,
         searching = true,
         boxes = selectedBoxes(ui),
-        highlight_index = ui.highlight.lexeme_tapped_index,
+        highlight_index = Selection.tappedHighlight(ui, tapped),
     }
     UIManager:show(selection, "ui")
     return selection
 end
 
 function Selection:found(opts)
-    if self.closed then return end
+    -- Closed, or let go for a new selection.
+    if self.closed or not self.searching then return end
     self.dismiss_callback = nil
     self.searching = false
     self.word, self.results, self.close_cb = opts.word, opts.results, opts.close_cb
     self.boxes = opts.boxes or self.boxes
-    self.highlight_index = opts.highlight_index
+    self.highlight_index = Selection.tappedHighlight(self.ui, opts.highlight_index)
     if self.results[1] then Headwords.remember(self.word, self.results[1].word) end
     UIManager:setDirty(self.ui.dialog, "ui")
     self:refresh()
@@ -1030,7 +1079,7 @@ function Selection.show(ui, opts)
         word = opts.word,
         results = opts.results,
         boxes = opts.boxes,
-        highlight_index = opts.highlight_index,
+        highlight_index = Selection.tappedHighlight(ui, opts.highlight_index),
         close_cb = opts.close_cb,
     }
     if opts.results and opts.results[1] then Headwords.remember(opts.word, opts.results[1].word) end

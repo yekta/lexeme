@@ -21,7 +21,11 @@ stub("ui/geometry", class({}))
 stub("ui/gesturerange", class({}))
 stub("ui/widget/htmlboxwidget", class({ page_count = 1, setContent = function() end,
     setPageNumber = function() end, paintTo = function() end, free = function() end }))
-stub("device", { screen = { getWidth = function() return W end, getHeight = function() return H end } })
+stub("device", { screen = { getWidth = function() return W end, getHeight = function() return H end,
+    low_pan_rate = true } })
+-- KOReader's clock, in seconds here, and the tasks scheduled on it.
+local clock, tasks = 0, {}
+stub("ui/time", { now = function() return clock end, s = function(n) return n end, to_s = function(t) return t end })
 local dirty = {}
 local UIManager = {
     show = function(_, w) note("show") ; w.shown = true end,
@@ -29,8 +33,12 @@ local UIManager = {
     setDirty = function(_, widget, mode, region)
         table.insert(dirty, { widget = widget, mode = mode, region = region })
     end,
-    nextTick = function(_, f) f() end, scheduleIn = function() end,
-    unschedule = function() end, forceRePaint = function() end,
+    nextTick = function(_, f) f() end,
+    scheduleIn = function(_, s, f) table.insert(tasks, { s = s, f = f }) end,
+    unschedule = function(_, f)
+        for i = #tasks, 1, -1 do if tasks[i].f == f then table.remove(tasks, i) end end
+    end,
+    forceRePaint = function() end,
 }
 stub("ui/uimanager", UIManager)
 stub("util", { cleanupSelectedText = function(t) return (t:gsub("^%s+", ""):gsub("%s+$", "")) end })
@@ -74,7 +82,7 @@ function View:init() self.hits = {}; self.ges_events = {} end
 function View:hit(x, y, w, h, tap) table.insert(self.hits, { x = x, y = y, w = w, h = h, tap = tap }) end
 function View:pressable(x, y, w, h, tap) self:hit(x, y, w, h, tap) end
 function View:close() self.view_closed = true; note("view.close") end
-function View:refresh() UIManager:setDirty(self, "ui") end
+function View:refresh(kind) UIManager:setDirty(self, kind or "ui") end
 function View:tapAt(x, y)
     self.hits = {}
     self:render({}, 0, 0, W, H)
@@ -253,20 +261,66 @@ do
     check("a finger resting on the handle draws the page once, as the toolbar goes", first == 2)
     local whole = dirty[1].widget == ui.dialog and dirty[1].region == nil
     check("that first redraw is the whole screen", whole)
+    check("in the fast mode too", dirty[1].mode == "fast" and dirty[2].mode == "fast")
     dirty = {}
     sheet:dragTo({ x = 500, y = end_handle.y + 70 })
     check("a new selection draws the page again, once", #dirty == 1 and dirty[1].widget == ui.dialog)
     local rows = dirty[1].region
     check("only the rows of the marks are refreshed", rows ~= nil and rows.y > 60 and rows.y + rows.h < 1580)
     check("the rows cover where the marks were and are", rows ~= nil and rows.y <= 160 - 41 and rows.y + rows.h >= 280)
+    check("in black and white, the screen's fast mode", dirty[1].mode == "fast")
     dirty = {}
     for i = 1, 5 do sheet:dragTo({ x = 500 + i, y = end_handle.y + 70 }) end
     check("moving on the same word draws nothing", #dirty == 0)
     sheet:endDrag()
+    local cleanup = dirty[1]
+    check("the lift draws the whole screen in full quality, never flashing",
+        cleanup ~= nil and cleanup.widget == nil and cleanup.region == nil and cleanup.mode == "[partial]")
+    dirty = {}
+    sheet:startDrag(select(4, sheet:ends()))
+    sheet:endDrag()
+    local redrawn = false
+    for _, d in ipairs(dirty) do redrawn = redrawn or d.mode == "[partial]" end
+    check("a handle held and let go without moving needs no full-quality redraw", not redrawn)
     dirty = {}
     sheet:startDrag(select(4, sheet:ends()))
     sheet:dragTo(select(4, sheet:ends()))
     check("the next drag takes the toolbar away again", #dirty == 2)
+end
+
+-- 6. The finger's moves are drawn at most 5 times a second, as KOReader draws its own, the latest
+-- one always; letting go draws where the finger is at once.
+do
+    local ui = reader()
+    local sheet = Selection.show(ui, { boxes = ui.highlight.selected_text.sboxes })
+    local _, _, _, end_handle = sheet:ends()
+    local near, below = { x = end_handle.x, y = end_handle.y }, { x = 500, y = end_handle.y + 70 }
+    clock = 10
+    sheet:startDrag(near)
+    dirty, tasks = {}, {}
+    sheet:onLexemeHoldPan(nil, { pos = near })
+    check("the first move is drawn at once", #dirty == 2)
+    dirty = {}
+    clock = 10.05
+    sheet:onLexemeHoldPan(nil, { pos = below })
+    clock = 10.1
+    sheet:onLexemeHoldPan(nil, { pos = near })
+    clock = 10.12
+    sheet:onLexemeHoldPan(nil, { pos = below })
+    check("moves within a fifth of a second wait", #dirty == 0 and #tasks == 1)
+    check("until a fifth of a second after the last drawn", tasks[1] ~= nil and math.abs(tasks[1].s - 0.15) < 1e-9)
+    clock = 10.2
+    table.remove(tasks, 1).f()
+    check("then the latest move is drawn", #dirty == 1 and ui.highlight.selected_text.text == "word and more")
+    dirty = {}
+    clock = 10.25
+    sheet:onLexemeHoldPan(nil, { pos = near })
+    check("the next one waits again", #dirty == 0 and #tasks == 1)
+    -- Well back up on the word's line (half a line past the line below, see lexeme/handle_drag.lua).
+    sheet:onLexemeHoldRelease(nil, { pos = { x = near.x, y = near.y - 20 } })
+    check("letting go draws where the finger is at once", ui.highlight.selected_text.text == "other")
+    check("and leaves nothing waiting", #tasks == 0)
+    clock = 0
 end
 
 if failures > 0 then print(failures .. " failed"); os.exit(1) end

@@ -58,14 +58,20 @@ local function selectedLines(ui)
     if #boxes > 0 then return boxes end
 end
 
--- Refreshes the rows the marks take, margins included; KOReader only refreshes the words.
-function Marks.refresh(ui)
+-- The rows the marks take, margins and handles included; nil without a selection.
+function Marks.rows(ui)
     local boxes = selectedLines(ui)
     if not boxes then return end
     local last = boxes[#boxes]
     local top = boxes[1].y - D.s(14) - D.s(HANDLE)
     local bottom = last.y + last.h + D.s(20) + D.s(HANDLE)
-    UIManager:setDirty(ui.dialog, "ui", Geom:new{ x = 0, y = top, w = Screen:getWidth(), h = bottom - top })
+    return Geom:new{ x = 0, y = top, w = Screen:getWidth(), h = bottom - top }
+end
+
+-- Refreshes the rows the marks take, margins included; KOReader only refreshes the words.
+function Marks.refresh(ui)
+    local rows = Marks.rows(ui)
+    if rows then UIManager:setDirty(ui.dialog, "ui", rows) end
 end
 
 function Marks:paintTo(bb, x, y)

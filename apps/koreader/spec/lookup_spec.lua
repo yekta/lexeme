@@ -22,10 +22,14 @@ stub("ui/gesturerange", class({}))
 stub("ui/widget/htmlboxwidget", class({ page_count = 1, setContent = function() end,
     setPageNumber = function() end, paintTo = function() end, free = function() end }))
 stub("device", { screen = { getWidth = function() return W end, getHeight = function() return H end } })
+local dirty = {}
 local UIManager = {
     show = function(_, w) note("show") ; w.shown = true end,
     close = function(_, w) note("uiclose"); if w then w.shown = false end end,
-    setDirty = function() end, nextTick = function(_, f) f() end, scheduleIn = function() end,
+    setDirty = function(_, widget, mode, region)
+        table.insert(dirty, { widget = widget, mode = mode, region = region })
+    end,
+    nextTick = function(_, f) f() end, scheduleIn = function() end,
     unschedule = function() end, forceRePaint = function() end,
 }
 stub("ui/uimanager", UIManager)
@@ -47,13 +51,30 @@ stub("lexeme/translation", {})
 stub("lexeme/words", { fromSelection = function() return { word = "w" } end })
 stub("lexeme/memory", { soon = function() end })
 stub("lexeme/sync", { isConnected = function() return false end })
+-- The rows the marks take: the selection's lines, with room for the handles above and below.
+local function rect(x, y, w, h)
+    return { x = x, y = y, w = w, h = h, combine = function(a, b)
+        local top, bottom = math.min(a.y, b.y), math.max(a.y + a.h, b.y + b.h)
+        return rect(0, top, W, bottom - top)
+    end }
+end
+stub("lexeme/marks", { rows = function(ui)
+    local selected = ui.highlight.selected_text
+    if not (selected and selected.sboxes) then return end
+    local top, bottom
+    for _, box in ipairs(selected.sboxes) do
+        top = math.min(top or box.y, box.y)
+        bottom = math.max(bottom or 0, box.y + box.h)
+    end
+    return rect(0, top - 41, W, bottom - top + 88)
+end })
 
 local View = class({})
 function View:init() self.hits = {}; self.ges_events = {} end
 function View:hit(x, y, w, h, tap) table.insert(self.hits, { x = x, y = y, w = w, h = h, tap = tap }) end
 function View:pressable(x, y, w, h, tap) self:hit(x, y, w, h, tap) end
 function View:close() self.view_closed = true; note("view.close") end
-function View:refresh() end
+function View:refresh() UIManager:setDirty(self, "ui") end
 function View:tapAt(x, y)
     self.hits = {}
     self:render({}, 0, 0, W, H)
@@ -216,6 +237,36 @@ do
     check("the old look-up is cancelled without clearing the selection",
         s:find("cancel") and not s:find("highlight.clear"))
     check("the new word is looked up", s:find("lookupDict") ~= nil and ui.highlight.selected_text ~= nil)
+end
+
+-- 5. A handle dragged: the page is drawn again only when the selection changes, and then only the
+-- rows of its marks, never the clock at the top or the footer at the bottom.
+do
+    log = {}
+    local ui = reader()
+    local sheet = Selection.show(ui, { boxes = ui.highlight.selected_text.sboxes })
+    local _, _, _, end_handle = sheet:ends()
+    sheet:startDrag({ x = end_handle.x, y = end_handle.y })
+    dirty = {}
+    for i = 1, 12 do sheet:dragTo({ x = end_handle.x + i % 3, y = end_handle.y + i % 2 }) end
+    local first = #dirty
+    check("a finger resting on the handle draws the page once, as the toolbar goes", first == 2)
+    local whole = dirty[1].widget == ui.dialog and dirty[1].region == nil
+    check("that first redraw is the whole screen", whole)
+    dirty = {}
+    sheet:dragTo({ x = 500, y = end_handle.y + 70 })
+    check("a new selection draws the page again, once", #dirty == 1 and dirty[1].widget == ui.dialog)
+    local rows = dirty[1].region
+    check("only the rows of the marks are refreshed", rows ~= nil and rows.y > 60 and rows.y + rows.h < 1580)
+    check("the rows cover where the marks were and are", rows ~= nil and rows.y <= 160 - 41 and rows.y + rows.h >= 280)
+    dirty = {}
+    for i = 1, 5 do sheet:dragTo({ x = 500 + i, y = end_handle.y + 70 }) end
+    check("moving on the same word draws nothing", #dirty == 0)
+    sheet:endDrag()
+    dirty = {}
+    sheet:startDrag(select(4, sheet:ends()))
+    sheet:dragTo(select(4, sheet:ends()))
+    check("the next drag takes the toolbar away again", #dirty == 2)
 end
 
 if failures > 0 then print(failures .. " failed"); os.exit(1) end

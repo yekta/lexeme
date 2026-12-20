@@ -162,6 +162,8 @@ function Reader.install(ui)
             crengine_marks = false
             return clear_selection(doc)
         end
+        -- A hold opens the image viewer only for a picture under the finger.
+        require("lexeme/held_image").install(ui)
     end
 
     -- As on a Kindle: a held word is only underlined, and its handles come with the release.

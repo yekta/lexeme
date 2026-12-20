@@ -8,6 +8,7 @@ local GestureRange = require("ui/gesturerange")
 local HtmlBoxWidget = require("ui/widget/htmlboxwidget")
 local Screen = require("device").screen
 local UIManager = require("ui/uimanager")
+local time = require("ui/time")
 local util = require("util")
 
 local Across = require("lexeme/across")
@@ -837,6 +838,13 @@ function Selection:dragTo(pos)
     refreshed. A redraw paints the page, then the marks, the clock and the footer over it; redrawn
     and refreshed whole at every report, faster than the screen could show it, the screen kept
     showing the page between the two: underlines, clock and footer blinked.
+
+    The screen is refreshed in black and white ("fast"), as KOReader does while a page is panned.
+    The handle hangs over the next line, so where it moves letters' grey edges change too, and in
+    "ui" the screen then picks its slow greyscale mode: about 350 ms a change on a Paperwhite 5,
+    against 213 ms in the fast one, and KOReader waited for each before reading the finger again. A first selection
+    changes only black lines on white, which the screen draws in its fast mode by itself.
+    endDrag() draws the page in full quality once the finger lifts.
     ]]
     local was = hl.selected_text
     local same = was and selected.pos0 and was.pos0 == selected.pos0 and was.pos1 == selected.pos1
@@ -848,16 +856,56 @@ function Selection:dragTo(pos)
     if self.drag_painted then
         local after = Marks.rows(self.ui)
         local rows = before and after and before:combine(after) or after or before
-        UIManager:setDirty(self.ui.dialog, "ui", rows)
+        UIManager:setDirty(self.ui.dialog, "fast", rows)
     else
         -- The first takes the toolbar and the sheet away, until the finger lifts.
         self.drag_painted = true
-        UIManager:setDirty(self.ui.dialog, "ui")
-        self:refresh()
+        UIManager:setDirty(self.ui.dialog, "fast")
+        self:refresh("fast")
+    end
+end
+
+-- How often a dragged handle moves the selection: as often as KOReader moves its own under the
+-- finger (ReaderHighlight's hold_pan rate), 5 times a second on e-ink, about as often as the screen
+-- can draw a change (213 ms on a Paperwhite 5). Drawn more often, changes queued up behind the one
+-- being drawn and the selection trailed the finger further.
+local function dragInterval()
+    local rate = G_reader_settings:readSetting("hold_pan_rate") or (Screen.low_pan_rate and 5.0 or 30.0)
+    return time.s(1 / rate)
+end
+
+-- The finger's moves while a handle is dragged: the first at once, then the latest at most once
+-- each dragInterval(). KOReader drops the moves in between; here the last one is always drawn, or
+-- a finger that stopped would leave the selection short of it.
+function Selection:dragSoon(pos)
+    self.drag_next = pos
+    if self.drag_waiting then return end
+    local wait = self.drag_at and self.drag_at + dragInterval() - time.now() or 0
+    if wait > 0 then
+        self.drag_waiting = true
+        UIManager:scheduleIn(time.to_s(wait), self.drag_later)
+    else
+        self:dragNext()
+    end
+end
+
+function Selection:dragNext()
+    self.drag_waiting = nil
+    local pos = self.drag_next
+    self.drag_next = nil
+    if pos and self.dragging and not self.closed then
+        self.drag_at = time.now()
+        self:dragTo(pos)
     end
 end
 
 function Selection:endDrag()
+    -- The drag drew in black and white (see dragTo()): the whole screen is drawn again in full
+    -- quality, greys included. "[partial]" is the page turn's refresh, kept out of KOReader's count
+    -- of them, so it never becomes a flashing one.
+    if self.drag_painted then UIManager:setDirty(nil, "[partial]") end
+    if self.drag_waiting then UIManager:unschedule(self.drag_later) end
+    self.drag_waiting, self.drag_next, self.drag_at = nil, nil, nil
     self.dragging = nil
     self.handle_drag = nil
     self.drag_painted = nil
@@ -897,6 +945,8 @@ function Selection:startDrag(pos)
     if not which then return false end
     self.dragging = which
     self.drag_painted = nil
+    self.drag_waiting, self.drag_next, self.drag_at = nil, nil, nil
+    self.drag_later = self.drag_later or function() self:dragNext() end
     self.drag_start, self.drag_end = self:ends()
     -- The end keeps its offset from the finger, and its line until the finger is well past it.
     local selected_now = self.ui.highlight.selected_text or {}
@@ -935,7 +985,7 @@ function Selection:onLexemePan(_, ges)
         self.swipe_from = ges.start_pos or ges.pos
         return true
     end
-    self:dragTo(ges.pos)
+    self:dragSoon(ges.pos)
     return true
 end
 
@@ -960,7 +1010,7 @@ function Selection:onLexemeHold(arg, ges)
 end
 
 function Selection:onLexemeHoldPan(_, ges)
-    if self.dragging then self:dragTo(ges.pos) end
+    if self.dragging then self:dragSoon(ges.pos) end
     return true
 end
 

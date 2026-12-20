@@ -38,7 +38,7 @@ local function book(found, opts)
         getVisiblePageCount = function() return 1 end,
         getPageXPointer = function(_, page) return page == (opts.page or 5) and "page" or "next" end,
     }
-    local ui = { rolling = {}, document = doc }
+    local ui = { rolling = {}, document = doc, view = { view_mode = opts.view_mode or "page" } }
     HeldImage.install(ui)
     return doc, raw
 end
@@ -97,6 +97,12 @@ end)
 it("on the book's last page a picture opens as before", function()
     local doc = book({ DATA, 49 }, { page = 9 })
     equal(type(doc:getImageFromPosition({ x = 100, y = 120 }, true, true)), "table", "picture")
+end)
+
+it("in scroll view a picture opens as before", function()
+    local doc, raw = book({ DATA, 49 }, { view_mode = "scroll" })
+    equal(type(doc:getImageFromPosition({ x = 100, y = 120 }, true, true)), "table", "picture")
+    equal(raw.box_calls, 0, "page boxes worked out")
 end)
 
 it("a book laid out in pages only (a PDF) is left alone", function()

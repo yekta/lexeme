@@ -64,7 +64,8 @@ local function bookMetadata(path, mtime, manager)
     return meta
 end
 
-local function describe(path, file, mtime, read_times, manager)
+-- `arrived`: when the file was put on the device (see AmazonLibrary.lastOpened).
+local function describe(path, file, mtime, read_times, manager, arrived)
     local kind = KINDS[(file:match("%.([^.]+)$") or ""):lower()]
     local book = { path = path, title = stripExtension(file), authors = nil, added = mtime or 0, kind = kind }
     local meta = manager and bookMetadata(path, mtime, manager)
@@ -82,7 +83,10 @@ local function describe(path, file, mtime, read_times, manager)
     -- book, and its last open for the "recent" order.
     local amazon = AmazonLibrary.forPath(path)
     if amazon then
-        book.last_read = math.max(book.last_read, amazon.last_access)
+        -- A converted copy takes its original's last open: the original's file is elsewhere.
+        local converted = path:find("/Converted/", 1, true)
+        local opened = converted and amazon.last_access or AmazonLibrary.lastOpened(amazon, arrived)
+        book.last_read = math.max(book.last_read, opened)
         if not info.been_opened and (amazon.percent > 0 or amazon.read) then
             book.percent = amazon.percent
             book.status = amazon.read and "complete" or "reading"
@@ -95,7 +99,7 @@ end
 
 function Books.forPath(path)
     local attr = lfs.attributes(path) or {}
-    return describe(path, path:match("([^/]+)$"), attr.modification, lastReadTimes(), infoManager())
+    return describe(path, path:match("([^/]+)$"), attr.modification, lastReadTimes(), infoManager(), attr.change)
 end
 
 -- The book's description from its metadata, as plain text, or nil.
@@ -259,7 +263,7 @@ function Books.scanInSteps()
         if not DocumentRegistry:hasProvider(path) then return end
         if MOBI_KINDS[ext:lower()] and mobiLocked(path, attr.modification) then return end
         primeInfo(path)
-        table.insert(list, describe(path, file, attr.modification, read_times, manager))
+        table.insert(list, describe(path, file, attr.modification, read_times, manager, attr.change))
     end)
     return function(seconds)
         if not walk(seconds and time.now() + time.s(seconds)) then return nil end

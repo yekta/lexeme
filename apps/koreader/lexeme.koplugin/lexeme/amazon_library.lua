@@ -90,6 +90,25 @@ function AmazonLibrary.forPath(path)
     return c.by_path[path]
 end
 
+--[[
+When a book was last opened in the Kindle's own reader, as `entry` (from forPath) says, for a book
+file put on the Kindle at `arrived` (its "change" time: on the Kindle's FAT storage, when the file was
+written there); 0 when the catalog's time isn't an open.
+
+The catalog marks a file as just opened when it first finds it, and only the Kindle's own reader
+looks: a file put on the Kindle while KOReader ran without it is found at the Kindle's next restart
+and marked then. On 2026-12-21 a restart marked 38 books put back on 9 December, none ever opened
+there, and they jumped to the top of the library as "New". So for a book with no progress there, a
+mark more than an hour after the file arrived is only when it was found.
+]]
+local FOUND_LATE_S = 3600
+
+function AmazonLibrary.lastOpened(entry, arrived)
+    if entry.percent > 0 or entry.read then return entry.last_access end
+    if arrived and arrived > 0 and entry.last_access > arrived + FOUND_LATE_S then return 0 end
+    return entry.last_access
+end
+
 -- The catalog's store books and personal documents, not the copies in Converted, as rows of
 -- { cde key, title, credits JSON, percent finished (0..100), last opened (epoch seconds), read state,
 -- location }.

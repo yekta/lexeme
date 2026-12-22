@@ -371,6 +371,17 @@ function Search:showInLibrary()
     self:close("flashui")
 end
 
+-- A result with the words around it, and the whole word when only some of it matches. A PDF's text comes
+-- as words, marks and all, without the spaces between them.
+local function snippetOf(item)
+    local before, after = item.prev_text or "", item.next_text or ""
+    local in_pdf = type(item.start) == "number"
+    local text = (item.matched_word_prefix or "") .. (item.matched_text or "") .. (item.matched_word_suffix or "")
+    text = before:gsub("%s+$", "") .. (in_pdf and " " or Languages.spaceBefore(before)) .. text
+        .. (in_pdf and " " or Languages.spaceAfter(after)) .. after:gsub("^%s+", "")
+    return (text:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
 function Search:paintBookResults(bb, x, y, w, h)
     D.rect(bb, x, y + D.s(244), w, D.s(3), D.gray(170))
     local per_page = require("lexeme/search_bar").PER_PAGE
@@ -381,10 +392,7 @@ function Search:paintBookResults(bb, x, y, w, h)
     for i = first, math.min(total, first + per_page - 1) do
         local item = self.results[i]
         local top = y + D.s(360 + (i - first) * 190)
-        local before, after = item.prev_text or "", item.next_text or ""
-        local gap_before = (before == "" or before:find("%s$")) and "" or " "
-        local gap_after = (after == "" or after:find("^[%s%p]")) and "" or " "
-        local snippet = before .. gap_before .. (item.matched_text or "") .. gap_after .. after
+        local snippet = snippetOf(item)
         local lines = D.wrap(D.face("regular", 32), snippet, w - D.s(180), 2)
         local baseline = top + D.s(40)
         for _, line in ipairs(lines) do

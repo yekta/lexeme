@@ -10,6 +10,7 @@ local DocSettings = require("docsettings")
 local ReadHistory = require("readhistory")
 local Books = require("lexeme/books")
 local Headwords = require("lexeme/headwords")
+local Languages = require("lexeme/languages")
 local Locations = require("lexeme/locations")
 local ReadMark = require("lexeme/read_mark")
 local lfs = require("libs/libkoreader-lfs")
@@ -316,23 +317,6 @@ local function endsSentence(token)
     return token:find("[%.%?!]$") ~= nil or token:sub(-3) == "…"
 end
 
--- A whole word that touches a letter or a mark that closes was on another line of the book, which left
--- no space between them; one that touches anything else (an apostrophe, a hyphen, a note's number) belongs
--- to it.
-local CLOSING = { [","] = true, [";"] = true, [":"] = true, ["."] = true, ["!"] = true, ["?"] = true, ["…"] = true }
-
-local function isLetter(char) return char:find("^[%a\195-\223]") ~= nil end
-
-local function spaceBefore(before)
-    local last = (before or ""):match("[%z\1-\127\194-\244][\128-\191]*$") or " "
-    return last:find("%s") or isLetter(last) or last:find("%d") or CLOSING[last]
-end
-
-local function spaceAfter(after)
-    local first = (after or ""):match("^[%z\1-\127\194-\244][\128-\191]*") or " "
-    return first:find("%s") or isLetter(first)
-end
-
 -- Cuts the words around a word down to the sentence that contains it.
 local function sentenceOf(before, word, after)
     local head = {}
@@ -351,7 +335,7 @@ local function sentenceOf(before, word, after)
     end
     local prefix = table.concat(head, " ", first)
     local suffix = table.concat(tail, " ")
-    local text = prefix .. (spaceBefore(before) and " " or "") .. word .. (spaceAfter(after) and " " or "") .. suffix
+    local text = prefix .. Languages.spaceBefore(before) .. word .. Languages.spaceAfter(after) .. suffix
     return (text:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 

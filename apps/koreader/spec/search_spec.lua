@@ -224,6 +224,38 @@ it("the match is bold whatever the accents and capitals", function()
     equal(bold("The Garden", "gate"), "\"gate\"", "no match but the row under the suggestions")
 end)
 
+local function snippet(item)
+    item.matched_text = item.matched_text or "égout"
+    local screen = Search:new{ mode = "book", hits = {}, results = { item }, page = 1,
+        ui = book(1), placeLabel = function() return "" end }
+    drawn = {}
+    screen:paintBookResults({}, 0, 0, W, H)
+    local parts = {}
+    for i = 2, #drawn - 1 do parts[#parts + 1] = drawn[i].text end
+    return table.concat(parts)
+end
+
+it("a result has the book's spacing around the match", function()
+    local function result(before, after) return snippet({ start = "p1", prev_text = before, next_text = after }) end
+    equal(result("Il sortit de l’", ", couvert"), "Il sortit de l’égout, couvert", "an apostrophe")
+    equal(result("Un mot (", ") ici"), "Un mot (égout) ici", "a bracket")
+    equal(result("dans un ", " sombre"), "dans un égout sombre", "spaces")
+    equal(result("dans un", "sombre"), "dans un égout sombre", "words of other lines")
+    equal(result("", ""), "égout", "nothing around it")
+end)
+
+it("a match inside a word shows the whole word", function()
+    equal(snippet({ start = "p1", prev_text = "the ", next_text = " again", matched_text = "gard",
+        matched_word_suffix = "ens" }), "the gardens again", "the end of the word")
+    equal(snippet({ start = "p1", prev_text = "the ", next_text = " again", matched_text = "den",
+        matched_word_prefix = "gar" }), "the garden again", "its start")
+end)
+
+it("a PDF's words are always apart", function()
+    equal(snippet({ start = 3, prev_text = "he “said”", next_text = "(there) again", matched_text = "garden" }),
+        "he “said” garden (there) again", "the line")
+end)
+
 if failures > 0 then
     print(failures .. " failed")
     os.exit(1)

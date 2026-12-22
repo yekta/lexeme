@@ -110,6 +110,23 @@ function Languages.find(text, query)
     return first[s], stop
 end
 
+-- The space between a whole word and the text before or after it in a book, "" or " ". One that touches a
+-- letter or a mark that closes was on another line, which left no space between them; one that touches
+-- anything else (an apostrophe, a hyphen, a note's number) belongs to it.
+local CLOSING = { [","] = true, [";"] = true, [":"] = true, ["."] = true, ["!"] = true, ["?"] = true, ["…"] = true }
+
+local function isLetter(char) return char:find("^[%a\195-\223]") ~= nil end
+
+function Languages.spaceBefore(before)
+    local last = (before or ""):match("[%z\1-\127\194-\244][\128-\191]*$") or " "
+    return (last:find("[%s%d]") or isLetter(last) or CLOSING[last]) and " " or ""
+end
+
+function Languages.spaceAfter(after)
+    local first = (after or ""):match("^[%z\1-\127\194-\244][\128-\191]*") or " "
+    return (first:find("%s") or isLetter(first)) and " " or ""
+end
+
 -- Punctuation outside ASCII, replaced whole: a character class would match the bytes of letters.
 local PUNCTUATION = { "’", "‘", "«", "»", "“", "”", "„", "…", "–", "—" }
 

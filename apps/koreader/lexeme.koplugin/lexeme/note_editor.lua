@@ -230,6 +230,11 @@ function NoteEditor.keepOpen()
     editor:keep(editor:written())
 end
 
+-- A fault closes the card, and what's written is kept.
+function NoteEditor:closeAfterFault()
+    NoteEditor.keepOpen()
+end
+
 function NoteEditor:delete()
     self:close("ui")
     self:keep(nil)

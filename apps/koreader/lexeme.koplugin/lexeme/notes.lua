@@ -405,7 +405,7 @@ function Notes.install(ui)
         return installBarTap(ui)
     end
     if not ui.rolling then return end
-    ui.view:registerViewModule("lexeme_note_target", Target:new{ ui = ui })
+    ui.view:registerViewModule("lexeme_note_target", require("lexeme/fault").guarded(Target:new{ ui = ui }))
 
     ui.link.showLinkBox = function(link_module, link, allow_footnote_popup)
         local doc = ui.document

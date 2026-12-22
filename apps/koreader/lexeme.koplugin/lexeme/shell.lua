@@ -18,11 +18,13 @@ local View = require("lexeme/view")
 
 local Shell = View:extend{
     tab = "home",
+    stays_open = true,
     -- Called with a book path to open it.
     open_book = nil,
     -- Items of the ⋮ menu, built by main.lua.
     menu_items = nil,
     open_settings = nil,
+    exit = nil,
 }
 
 local GRID = { x = 109, pitch_x = 357, top = 361, pitch_y = 632, cover_w = 310, cover_h = 512, cols = 3 }
@@ -258,6 +260,15 @@ end
 function Shell:onCloseWidget()
     self:cancelRescan()
     Books.clearCovers(true)
+end
+
+-- What Home's plain page offers when Home can't be drawn (lexeme/fault.lua).
+function Shell:waysOut()
+    local other = self:currentTab() == "home" and "library" or "home"
+    return {
+        { text = other == "home" and "Go to Home" or "Go to Library", callback = function() self:setTab(other) end },
+        { text = "Exit KOReader", callback = self.exit },
+    }
 end
 
 function Shell:render(bb, x, y, w, h)

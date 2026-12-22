@@ -235,6 +235,7 @@ end
 -- A highlight or note added, changed or removed goes to Lexeme without waiting for the book to close.
 function Lexeme:onAnnotationsModified()
     if not self.ui.document then return end
+    require("lexeme/toolbar").forgetThumbnails()
     self.ui:saveSettings()
     require("lexeme/sync").soon()
 end
@@ -246,6 +247,7 @@ function Lexeme:onCloseDocument()
     require("lexeme/memory").soon()
     require("lexeme/cachesave").stop()
     require("lexeme/footer").stopClock()
+    require("lexeme/toolbar").forgetThumbnails()
     require("lexeme/highlight_positions").save(self.ui)
     require("lexeme/sync").soon()
 end
@@ -319,6 +321,7 @@ function Lexeme:createShell()
         open_book = function(path) self:openBook(path) end,
         menu_items = function() return self:homeMenuItems() end,
         open_settings = function() self:openSettings() end,
+        exit = function() self:exitKOReader() end,
     }
 end
 
@@ -403,6 +406,11 @@ function Lexeme:openBook(path)
     end)
 end
 
+function Lexeme:exitKOReader()
+    require("lexeme/leaving").exiting()
+    self.ui.menu:exitOrRestart()
+end
+
 function Lexeme:homeMenuItems()
     return {
         { text = "Vocabulary Builder", callback = function() require("lexeme/vocabulary_screen").show(self.ui) end },
@@ -422,13 +430,7 @@ function Lexeme:homeMenuItems()
             text = "Restart KOReader",
             callback = function() self.ui.menu:exitOrRestart(function() UIManager:restartKOReader() end) end,
         },
-        {
-            text = "Exit KOReader",
-            callback = function()
-                require("lexeme/leaving").exiting()
-                self.ui.menu:exitOrRestart()
-            end,
-        },
+        { text = "Exit KOReader", callback = function() self:exitKOReader() end },
     }
 end
 

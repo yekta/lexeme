@@ -20,34 +20,43 @@ function PageGrid:init()
     View.init(self)
     self.current = Progress.page(self.ui)
     self.count = Progress.pageCount(self.ui)
-    self.first = math.floor((self.current - 1) / (COLS * ROWS)) * COLS * ROWS + 1
-    self.batch = 0
-    self.tiles = {}
+    self:turnTo(self.current)
 end
 
-function PageGrid:requestTiles()
-    self.batch = self.batch + 1
-    local batch = self.batch
+local batches = 0
+
+-- Shows the pages around `page`. As KOReader's own page browser does, only the grid on show has requests
+-- waiting and holds pictures: the pictures are KOReader's, whose cache of five screens' worth frees the
+-- oldest as others come in.
+function PageGrid:turnTo(page)
+    local thumbnail = self.ui.thumbnail
+    if self.batch then thumbnail:cancelPageThumbnailRequests(self.batch) end
+    batches = batches + 1
+    local batch = "lexeme_pages_" .. batches
+    self.batch, self.tiles = batch, {}
+    self.first = math.floor((page - 1) / (COLS * ROWS)) * COLS * ROWS + 1
     for i = 0, COLS * ROWS - 1 do
-        local page = self.first + i
-        if page > self.count then break end
-        if not self.tiles[page] then
-            self.ui.thumbnail:getPageThumbnail(page, D.s(CELL_W), D.s(CELL_H), batch, function(tile, b, async)
-                if b ~= self.batch or not tile then return end
-                self.tiles[page] = tile.bb
-                if async then self:refresh("fast") end
-            end)
-        end
+        local shown = self.first + i
+        if shown > self.count then break end
+        thumbnail:getPageThumbnail(shown, D.s(CELL_W), D.s(CELL_H), batch, function(tile, _, later)
+            if batch ~= self.batch or not tile then return end
+            self.tiles[shown] = tile.bb
+            if not later then return end
+            local cx, cy = self:cellAt(i)
+            UIManager:setDirty(self, "ui", Geom:new{ x = cx, y = cy, w = D.s(CELL_W), h = D.s(CELL_H) })
+        end)
     end
 end
 
+function PageGrid:cellAt(i)
+    return self.dimen.x + D.s(CELL_X[i % COLS + 1]), self.dimen.y + D.s(CELL_Y[math.floor(i / COLS) + 1])
+end
+
 function PageGrid:render(bb, x, y, w, h)
-    self:requestTiles()
     for i = 0, COLS * ROWS - 1 do
         local page = self.first + i
         if page > self.count then break end
-        local col, row = i % COLS, math.floor(i / COLS)
-        local cx, cy = x + D.s(CELL_X[col + 1]), y + D.s(CELL_Y[row + 1])
+        local cx, cy = self:cellAt(i)
         local tile = self.tiles[page]
         if tile then
             local tw, th = math.min(tile:getWidth(), D.s(CELL_W)), math.min(tile:getHeight(), D.s(CELL_H))
@@ -92,8 +101,7 @@ function PageGrid:render(bb, x, y, w, h)
         knob = D.s(60), thick = D.s(12), thin = D.s(3), drag = true, settle = true, id = "pages",
         preview_region = Geom:new{ x = x, y = bottom, w = w, h = y + h - bottom },
         on_change = function(value)
-            local page = math.max(1, math.min(self.count, math.floor(value + 0.5)))
-            self.first = math.floor((page - 1) / (COLS * ROWS)) * COLS * ROWS + 1
+            self:turnTo(math.max(1, math.min(self.count, math.floor(value + 0.5))))
             self:refresh()
         end,
     })
@@ -102,7 +110,7 @@ end
 function PageGrid:turn(delta)
     local first = self.first + delta * COLS * ROWS
     if first < 1 or first > self.count then return end
-    self.first = first
+    self:turnTo(first)
     self:refresh()
 end
 
@@ -113,7 +121,7 @@ function PageGrid:onSwipe(direction)
 end
 
 function PageGrid:onCloseWidget()
-    self.batch = self.batch + 1
+    self.batch = nil
     self.ui.thumbnail:cancelPageThumbnailRequests()
 end
 

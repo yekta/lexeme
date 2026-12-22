@@ -169,17 +169,24 @@ end
 -- middle, the end of the one before at the left edge, the start of the next at the right, as the
 -- Kindle's reader shows them. They're drawn as crengine draws the book, with its highlights, and
 -- scaled down; a tap on the page before or after turns to it, one on the page itself closes the bars.
-local thumbs = setmetatable({}, { __mode = "k" })
+local thumbs
+
+-- When a highlight or note changes, and when the book closes.
+function Toolbar.forgetThumbnails()
+    if not thumbs then return end
+    for _, thumb in pairs(thumbs.pages) do thumb:free() end
+    thumbs = nil
+end
 
 local function thumbnail(ui, page, tw, th)
     local doc = ui.document
-    local layout = doc:getPageCount()
-    local cache = thumbs[doc]
-    if not cache or cache.layout ~= layout or cache.w ~= tw then
-        if cache then for _, t in pairs(cache.pages) do t:free() end end
-        cache = { layout = layout, w = tw, pages = {} }
-        thumbs[doc] = cache
+    -- Another font or margin can leave the page count as it was.
+    local layout = doc:getDocumentRenderingHash(true) .. ":" .. doc:getPageCount()
+    if not thumbs or thumbs.doc ~= doc or thumbs.layout ~= layout or thumbs.w ~= tw then
+        Toolbar.forgetThumbnails()
+        thumbs = { doc = doc, layout = layout, w = tw, pages = {} }
     end
+    local cache = thumbs
     if cache.pages[page] then return cache.pages[page] end
     local w, h = Screen:getWidth(), Screen:getHeight()
     local full = Blitbuffer.new(w, h, Screen.bb:getType())

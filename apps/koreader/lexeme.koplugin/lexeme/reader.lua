@@ -4,6 +4,7 @@ local util = require("util")
 local lfs = require("libs/libkoreader-lfs")
 
 local Across = require("lexeme/across")
+local Fault = require("lexeme/fault")
 local Footer = require("lexeme/footer")
 local HighlightPositions = require("lexeme/highlight_positions")
 local Layout = require("lexeme/layout")
@@ -97,7 +98,7 @@ function Reader.install(ui)
     footer:disableFooter()
     footer.reclaim_height = true
     ui:unRegisterTouchZones({ { id = "readerfooter_tap" }, { id = "readerfooter_hold" } })
-    ui.view:registerViewModule("lexeme_footer", Footer:new{ ui = ui })
+    ui.view:registerViewModule("lexeme_footer", Fault.guarded(Footer:new{ ui = ui }))
     -- The Kindle never marks the corner while it relays out a book.
     ui.view.flipping.paintTo = function() end
 
@@ -118,7 +119,7 @@ function Reader.install(ui)
 
     -- Selections and highlights look like the Kindle's: no fill on selected text, marks
     -- around it instead, and highlights in the Kindle's grey.
-    ui.view:registerViewModule("lexeme_marks", Marks:new{ ui = ui })
+    ui.view:registerViewModule("lexeme_marks", Fault.guarded(Marks:new{ ui = ui }))
     ui.view:registerViewModule("lexeme_vocab_marks", require("lexeme/vocab_marks"):new{ ui = ui })
     ui.view.drawTempHighlight = function() end
     ui.view.highlight.lighten_factor = 71 / 255

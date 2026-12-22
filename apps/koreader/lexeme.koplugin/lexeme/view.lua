@@ -10,6 +10,7 @@ local Screen = require("device").screen
 local UIManager = require("ui/uimanager")
 
 local D = require("lexeme/draw")
+local Fault = require("lexeme/fault")
 
 local time = require("ui/time")
 
@@ -25,6 +26,8 @@ local View = InputContainer:extend{
     -- A view with the keyboard: two thumbs typing put fingers down together, which KOReader reads as
     -- two-finger gestures (pinch, two-finger tap, ...). Those stop here rather than reach the page.
     swallows_gestures = false,
+    -- Home: a fault in it doesn't close it, and `waysOut` lists what its plain page offers (see lexeme/fault.lua).
+    stays_open = false,
 }
 
 local TWO_FINGER_GESTURES = { "double_tap", "two_finger_tap", "two_finger_swipe", "two_finger_pan",
@@ -62,7 +65,7 @@ function View:onLexemeSwallow()
     return true
 end
 
-function View:paintTo(bb)
+local function paint(self, bb)
     self.hits = {}
     self.drags = {}
     local r = self.dimen
@@ -73,6 +76,18 @@ function View:paintTo(bb)
     if lingering and time.now() < lingering.untill then paintPressed(bb, lingering.pressed) end
     -- A key held down stays pressed while it repeats.
     if self.repeating then paintPressed(bb, self.repeating.pressed) end
+end
+
+function View:paintTo(bb)
+    local ok, err = xpcall(paint, Fault.trace, self, bb)
+    if not ok then Fault.painting(self, err, bb) end
+end
+
+function View:handleEvent(event)
+    local ok, result = xpcall(InputContainer.handleEvent, Fault.trace, self, event)
+    if ok then return result end
+    Fault.handling(self, result)
+    return self.takes_all_taps
 end
 
 function View:render() end
@@ -128,12 +143,7 @@ function paintPressed(bb, p)
     D.invert(bb, p.x, p.y, p.w, p.h, p.radius)
 end
 
-local function shown(widget)
-    for _, window in ipairs(UIManager._window_stack or {}) do
-        if window.widget == widget then return true end
-    end
-    return false
-end
+local shown = Fault.isShown
 
 -- How long the pressed look stays after the finger lifts: the Kindle's key outlines last about that.
 local LINGER = time.ms(250)
@@ -410,7 +420,9 @@ function View:close(refresh)
 end
 
 -- A flashing refresh draws a new page: what was pressed on the old one isn't there to keep pressed.
+-- A closed one, refreshed by something it started (Wi-Fi turning on), has nothing to draw.
 function View:refresh(kind)
+    if not shown(self) then return end
     if kind == "flashui" or kind == "full" then
         self.lingering = nil
         self.flashes = (self.flashes or 0) + 1

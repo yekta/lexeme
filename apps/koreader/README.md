@@ -160,6 +160,15 @@ reader is told that storage is full, and what's in memory is saved once there's
 room. It costs a rename and at most a stat a save. Home says when less than
 100 MB is left (`lexeme/storage.lua`).
 
+### When a screen fails
+
+KOReader quits on an error in a screen's drawing or tap. `View:paintTo` and `View:handleEvent` catch it
+(`lexeme/fault.lua`): the error goes to KOReader's `crash.log` with its traceback, the screen closes with a
+short message, and one that fails again within a minute closes without its `on_close`, which could open it
+again. Home stays, with a plain page that leads to the other tab or out of KOReader. What draws over the page
+is registered through `Fault.guarded`. An error in something scheduled (`UIManager:nextTick`, `scheduleIn`)
+isn't caught.
+
 ### Opening long books
 
 crengine's cache of laid-out books is read through `/mnt/base-us`, the FAT

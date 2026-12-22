@@ -20,6 +20,7 @@ function PageGrid:init()
     View.init(self)
     self.current = Progress.page(self.ui)
     self.count = Progress.pageCount(self.ui)
+    self.printed = Progress.printed(self.ui)
     self:turnTo(self.current)
 end
 
@@ -64,7 +65,7 @@ function PageGrid:render(bb, x, y, w, h)
         end
         local current = page == self.current
         D.border(bb, cx, cy, D.s(CELL_W), D.s(CELL_H), D.s(current and 5 or 2))
-        local label = tostring(page)
+        local label = self.printed and self.printed.at(page) or tostring(page)
         local face = D.face("bold", 28)
         local tw = D.width(face, label) + D.s(20)
         D.rect(bb, cx, cy, tw, D.s(46))

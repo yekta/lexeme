@@ -60,6 +60,104 @@ function Progress.pageCountLabel(ui)
     return tostring(Progress.pageCount(ui))
 end
 
+-- The print edition's page at a place in the book (an xpointer), nil when the book has no print pages.
+function Progress.printedLabel(ui, xpointer)
+    if not ui.rolling then return nil end
+    local Locations = require("lexeme/locations")
+    if Locations.replacesPages(ui) then
+        return (Locations.printPage(ui, ui.document:getPageFromXPointer(xpointer)))
+    end
+    local pagemap = ui.pagemap
+    if not (pagemap and pagemap.has_pagemap) then return nil end
+    local label = pagemap:getXPointerPageLabel(xpointer, true)
+    return label ~= "" and label or nil
+end
+
+-- A book's print pages in order: how many, and the label and page of each as functions of its number.
+local function printedPages(ui)
+    local Locations = require("lexeme/locations")
+    if Locations.replacesPages(ui) then return Locations.printedPages(ui) end
+    local pagemap = ui.pagemap
+    if not (pagemap and pagemap.has_pagemap) then return nil end
+    local list = ui.document:getPageMap()
+    if type(list) ~= "table" or #list == 0 then return nil end
+    return #list, function(i) return pagemap:cleanPageLabel(list[i].label) end, function(i) return list[i].page end
+end
+
+--[[
+The print edition's page numbers, when they're what the page shows, for the screens that name other
+pages; nil when it shows the book's own pages or locations. Made as a screen opens and gone with it,
+as it's only right for the layout the book has.
+
+    at(page)      what the page shows once the book is on `page`
+    range()       the lowest and highest numbered page; nil when none is, all being i, ii...
+    find(number)  the page to go to for a number typed: where that print page starts or, when the
+                  book hasn't it, where the one before it does. In a book of several volumes, each
+                  numbered from 1, in the volume being read.
+]]
+function Progress.printed(ui)
+    if not ui.rolling or require("lexeme/footer").mode() == "location" then return nil end
+    local count, label, start = printedPages(ui)
+    if not count then return nil end
+    local printed = {}
+
+    -- The last print page starting on `page` or before; 0 when the first starts after it.
+    local function indexAt(page)
+        local low, high = 1, count
+        while low <= high do
+            local mid = math.floor((low + high) / 2)
+            if (start(mid) or math.huge) <= page then low = mid + 1 else high = mid - 1 end
+        end
+        return high
+    end
+
+    function printed.at(page)
+        local index = indexAt(page)
+        if index > 0 then return tostring(label(index)) end
+        -- Before the first one, as Progress.pageLabel: KOReader's page map gives the first label.
+        return ui.pagemap and ui.pagemap.has_pagemap and not require("lexeme/locations").replacesPages(ui)
+            and label(1) or tostring(page)
+    end
+
+    local function numberOf(i)
+        return tonumber(tostring(label(i)):match("^%d+$"))
+    end
+
+    function printed.range()
+        local first, last
+        for i = 1, count do
+            local n = numberOf(i)
+            if n then first, last = math.min(n, first or n), math.max(n, last or n) end
+        end
+        return first, last
+    end
+
+    function printed.find(number)
+        local wanted
+        for i = 1, count do
+            local n = numberOf(i)
+            if n and n <= number and (not wanted or n > wanted) then wanted = n end
+        end
+        -- A new volume starts where the numbers go down.
+        local here = indexAt(Progress.page(ui))
+        local volume, volume_here, previous, found, found_here = 1, 1, nil, nil, nil
+        for i = 1, count do
+            local n = numberOf(i)
+            if n then
+                if previous and n < previous then volume = volume + 1 end
+                previous = n
+                if n == wanted then
+                    found = found or i
+                    if volume == volume_here or i <= here then found_here = i end
+                end
+            end
+            if i == here then volume_here = volume end
+        end
+        return start(found_here or found)
+    end
+    return printed
+end
+
 -- How far into the book the page is, 0 to 1: by screen pages, or with "Progress by location" on, as
 -- Amazon's reader counts it, by the page's location out of the book's, which no layout changes.
 function Progress.fraction(ui)

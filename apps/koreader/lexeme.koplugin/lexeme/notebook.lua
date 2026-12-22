@@ -4,6 +4,7 @@ local UIManager = require("ui/uimanager")
 local Annotations = require("lexeme/annotations")
 local D = require("lexeme/draw")
 local Menu = require("lexeme/menu")
+local Progress = require("lexeme/progress")
 local Scrollbar = require("lexeme/scrollbar")
 local TitleBar = require("lexeme/titlebar")
 local View = require("lexeme/view")
@@ -52,7 +53,7 @@ function Notebook:pageLabel(item)
         local location = Locations.ofAnnotation(self.ui, item)
         if location then return "Location " .. Locations.format(location) end
     end
-    return "Page " .. self.ui.bookmark:getBookmarkPageString(item.page)
+    return "Page " .. (Progress.printedLabel(self.ui, item.page) or self.ui.bookmark:getBookmarkPageString(item.page))
 end
 
 function Notebook:typeLabel(item)

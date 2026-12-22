@@ -10,7 +10,8 @@ package.loaded["lexeme/draw"] = setmetatable({
     width = function() return 10 end,
 }, { __index = function() return function() end end })
 package.loaded["lexeme/controls"] = { slider = function() end }
-package.loaded["lexeme/progress"] = { page = function() return 1 end, pageCount = function() return PAGES end }
+package.loaded["lexeme/progress"] = { page = function() return 1 end, pageCount = function() return PAGES end,
+    printed = function() end }
 local dirty = {}
 package.loaded["ui/uimanager"] = { setDirty = function(_, _, mode, region) table.insert(dirty, { mode, region }) end }
 local PageGrid = require("lexeme/pagegrid")

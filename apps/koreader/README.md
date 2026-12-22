@@ -220,7 +220,15 @@ Lexeme follows links and notes as Amazon's reader does (measured off it, see
   or the page grid keeps the toolbar open with a "Back to loc 2,147" button, and
   a dot on the slider for each place it can go back to. Which places it keeps
   follows Amazon's rules, written out in `backstack.lua`.
+- A search result in a book opens with a bar in the same place: "Back to
+  results", the result before and the one after, and an X
+  (`lexeme/search_bar.lua`). The results are kept until the book closes.
 - A long press on a note's number doesn't select it.
+
+In a book that shows its printed edition's page numbers, Go To, the contents
+list, the page overview, search results and the notebook use the same numbers
+(`Progress.printed`). A number the book hasn't goes to the page before it, and
+one whose pages are all numbered i, ii... is asked for by its screen pages.
 
 KOReader's in-page footnotes (on by default) are left out of the stylesheet:
 the Kindle keeps notes where the book has them, at the text's size. That
@@ -270,7 +278,8 @@ A few things Amazon's reader doesn't do:
   write highlights and notes with KOReader's exporter (`lexeme/export.lua`) as
   Markdown, a web page or Amazon's My Clippings format, into `Exported Notes`
   at the top of the Kindle's storage. A book's file is named after it, every
-  book's is `All books`; each export replaces the last. "All notes" are the
+  book's is `All books`; each export replaces the last once it is
+  written. "All notes" are the
   books opened in KOReader and Amazon's `My Clippings.txt`, whose highlights
   get the plain highlight style KOReader's templates need.
 - **Undo** stays up for a few seconds after a highlight, note or bookmark is

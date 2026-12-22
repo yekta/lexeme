@@ -1,7 +1,8 @@
 --[[
 Highlights and notes written to a file with KOReader's exporter: as Markdown, as a web page, or in
 Amazon's My Clippings format. A book's go to a file named after it, every book's to one file, in a
-folder at the top of the Kindle's storage (seen over USB); each export replaces the last.
+folder at the top of the Kindle's storage (seen over USB); each export replaces the last
+once it is written.
 ]]
 local DataStorage = require("datastorage")
 local Device = require("device")
@@ -61,6 +62,15 @@ function Export.bookHasNotes(ui)
     return exporter(ui) ~= nil and ui.annotation ~= nil and ui.annotation:hasAnnotations()
 end
 
+-- KOReader's exporters don't say when the storage was full. A file cut short by that has filled the
+-- last of it, and can't take one more byte.
+local function isWhole(path)
+    local file = io.open(path, "ab")
+    if not file then return false end
+    local written = file:write("\n")
+    return file:close() and written and true or false
+end
+
 -- Writes `clippings` ({ [title] = book notes }, as KOReader's parser gives them) with the format's
 -- exporter to `name` in the folder. Returns the file's path, or nil and why not.
 local function write(ui, clippings, key, name)
@@ -76,14 +86,17 @@ local function write(ui, clippings, key, name)
     target.filepath = dir .. "/" .. fileName(name) .. (SUFFIX[key] or "")
     target.timestamp = os.time()
     local path = target:getFilePath()
-    -- My Clippings is written by adding to the file; this export starts it afresh.
-    os.remove(path)
+    -- Written beside the last export, which it replaces once it's whole.
+    target.filepath = target.filepath .. ".part"
+    local part = target:getFilePath()
+    -- My Clippings is written by adding to the file: one left by an export cut short would be added to.
+    os.remove(part)
     tidy(books, target)
     local ok, done = pcall(target.export, target, books)
     target.filepath, target.timestamp = nil, nil
     if not ok then logger.warn("Lexeme: export:", done) end
-    if not (ok and done) then
-        os.remove(path)
+    if not (ok and done and isWhole(part) and os.rename(part, path)) then
+        os.remove(part)
         return nil, "failed"
     end
     return path

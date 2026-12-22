@@ -45,6 +45,7 @@ end
 function GoTo:init()
     View.init(self)
     self.entries = self.ui.toc.toc or {}
+    self.printed = Progress.printed(self.ui)
     self.open = {}
     self.current = self:currentEntry()
     -- The parts holding the entry being read are open.
@@ -100,6 +101,7 @@ function GoTo:number(entry)
         local location = ok and require("lexeme/locations").at(self.ui, xp)
         if location then return tostring(location) end
     end
+    if self.printed then return self.printed.at(entry.page) end
     return tostring(entry.page)
 end
 
@@ -221,8 +223,11 @@ function GoTo:askPage()
     self:close("ui")
     local ui = self.ui
     local Locations = require("lexeme/locations")
-    local current, locations = Locations.current(ui)
-    if current and require("lexeme/footer").mode() == "location" then
+    -- Counting a long book's locations takes seconds the first time.
+    local by_location = require("lexeme/footer").mode() == "location"
+    local current, locations = nil, nil
+    if by_location then current, locations = Locations.current(ui) end
+    if current then
         UIManager:show(NumberEntry:new{
             title = "Go to location",
             intro = string.format("Enter a location (from 1 to %s).", Locations.format(locations)),
@@ -233,14 +238,23 @@ function GoTo:askPage()
         }, "ui")
         return
     end
-    local count = Progress.pageCount(ui)
+    local printed = Progress.printed(ui)
+    local first, last
+    if printed then first, last = printed.range() end
+    -- With no numbered page (all i, ii...), the book's own pages are asked for.
+    if not first then printed, first, last = nil, 1, Progress.pageCount(ui) end
     UIManager:show(NumberEntry:new{
         title = "Go to page",
-        intro = string.format("Enter a page number (from 1 to %d).", count),
+        intro = string.format("Enter a page number (from %d to %d).", first, last),
         legend = "Page number",
         ok_text = "Go",
-        max = count,
-        on_ok = function(page) GoTo.jump(ui, function() Progress.goToPage(ui, page) end) end,
+        min = first,
+        max = last,
+        on_ok = function(number)
+            local page = number
+            if printed then page = printed.find(number) end
+            if page then GoTo.jump(ui, function() Progress.goToPage(ui, page) end) end
+        end,
     }, "ui")
 end
 

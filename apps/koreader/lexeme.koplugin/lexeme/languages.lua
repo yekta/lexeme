@@ -85,6 +85,31 @@ function Languages.fold(text)
     return (text:gsub("[\195-\197][\128-\191]", FOLDS):gsub("\204[\128-\191]", ""):gsub("\205[\128-\175]", ""))
 end
 
+-- Where `query` first is in `text`, as byte positions in it, whatever the case and accents of either:
+-- folding changes how many bytes a letter takes, so each letter of `text` is folded by itself.
+function Languages.find(text, query)
+    query = Languages.fold(query)
+    if query == "" then return nil end
+    local folded, first, last = {}, {}, {}
+    local length = 0
+    for from, letter in text:gmatch("()([^\128-\191][\128-\191]*)") do
+        local plain = letter:byte() < 128 and letter:lower() or Languages.fold(letter)
+        folded[#folded + 1] = plain
+        for i = length + 1, length + #plain do first[i], last[i] = from, from + #letter - 1 end
+        length = length + #plain
+    end
+    local s, e = table.concat(folded):find(query, 1, true)
+    if not s then return nil end
+    -- Accents written as marks of their own fold to nothing: those after the match's last letter are in it.
+    local stop = last[e]
+    while true do
+        local mark = text:match("^[\204\205][\128-\191]", stop + 1)
+        if not mark or Languages.fold(mark) ~= "" then break end
+        stop = stop + 2
+    end
+    return first[s], stop
+end
+
 -- Punctuation outside ASCII, replaced whole: a character class would match the bytes of letters.
 local PUNCTUATION = { "’", "‘", "«", "»", "“", "”", "„", "…", "–", "—" }
 

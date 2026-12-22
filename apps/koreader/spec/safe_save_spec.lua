@@ -204,6 +204,7 @@ for _, step in ipairs{ "flush", "close", "short" } do
     clock = clock + 100
     disk.fails = step
     S.check("a failing " .. step .. " says so", nil, (save("{2}")))
+    S.check("and the reader is told, not of full storage", "1 nil", #toasts .. " " .. tostring(toasts[1]:find("full")))
     S.check("and keeps the file", "={1}", state())
 end
 
@@ -245,6 +246,12 @@ for _, odd in ipairs{ "no_new_names", "rename" } do
     S.check("where a new file can't take its place it's saved KOReader's way", true, save("{2}"))
     S.check("backup and all", ".old={1} ={2}", state())
 end
+
+fresh()
+save("{1}")
+clock = clock + 10
+save("{2}")
+S.check("each save's new name is put on the disk, the ones without a backup too", 2, disk.directory_syncs)
 
 fresh()
 disk.no_sync = true

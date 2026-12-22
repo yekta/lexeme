@@ -22,11 +22,12 @@ local BACKUP_AFTER = 60
 local TELL_AGAIN = 3600
 
 local told_at
-local function tellFull()
+local function tell(full)
     if told_at and os.time() - told_at < TELL_AGAIN then return end
     told_at = os.time()
     UIManager:nextTick(function()
-        require("lexeme/toast").show("Storage is full. New highlights and changes aren't being saved.", 6)
+        require("lexeme/toast").show((full and "Storage is full. " or "")
+            .. "New highlights and changes aren't being saved.", 6)
     end)
 end
 
@@ -108,17 +109,18 @@ function SafeSave.install()
         if not ok and (opened or full) then
             os.remove(new)
             logger.err("Lexeme: couldn't save", path, "error", code)
-            if full then tellFull() end
+            tell(full)
             return nil, "not saved"
         end
-        if back_up and os.rename(path, old) then directory_updated = true end
+        if back_up and os.rename(path, old) then directory_updated = true end -- for KOReader's own way, below
         if not (ok and os.rename(new, path)) then
             os.remove(new)
             written[path] = nil
             return writeToFile(data, path, force_flush, lua_dofile_ready, directory_updated)
         end
         written[path] = #text
-        if directory_updated then ffiUtil.fsyncDirectory(path) end
+        -- The new name too must be on the disk, or losing power now would bring the last version back.
+        ffiUtil.fsyncDirectory(path)
         return true
     end
 

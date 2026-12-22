@@ -116,10 +116,11 @@ local function toast()
     return top and top.widget.toast and top.widget
 end
 -- A tap `from_right` of the message's right edge; whether the page under it would get it too.
-local function tapToast(from_right)
+local function tapToast(from_right, kind)
     local r = toast().dimen
     toast():paintTo({})
-    local event = { handler = "onGesture", args = { { pos = { x = r.x + r.w - from_right, y = r.y + 10 } } } }
+    local event = { handler = "onGesture", args = { { ges = kind or "tap",
+        pos = { x = r.x + r.w - from_right, y = r.y + 10 } } } }
     toast():handleEvent(event)
     return event.handler == "onGesture"
 end
@@ -140,6 +141,7 @@ S.check("a highlight is removed", "one three", texts(list))
 S.check("the message says so", "Removed", toast().text)
 S.check("a tap beside Undo doesn't reach the page", false, tapToast(toast().dimen.w - 5))
 S.check("and does nothing", "one three", texts(list))
+S.check("a selection that ends on it is the page's", true, tapToast(toast().dimen.w - 5, "hold_release"))
 S.check("a tap on Undo doesn't either", false, tapToast(5))
 S.check("it's back in its place", "one two three", texts(list))
 S.check("as it was", true, list[2] == item and same(was, item))

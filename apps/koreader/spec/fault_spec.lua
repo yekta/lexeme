@@ -3,9 +3,13 @@ package.path = "spec/?.lua;" .. package.path
 local S = require("stand_in")
 
 local now, ticks, stack, logged, painted = 0, {}, {}, {}, {}
-package.loaded["device"] = {
+local ignored = { taps = false, all = false }
+local Device = {
     screen = { getWidth = function() return 1236 end, getHeight = function() return 1648 end },
+    input = { inhibitInput = function(_, on) ignored.taps = on end },
+    setIgnoreInput = function(_, on) ignored.all = on end,
 }
+package.loaded["device"] = Device
 package.loaded["ui/geometry"] = S.class()
 package.loaded["ui/gesturerange"] = S.class()
 package.loaded["ui/time"] = { now = function() return now end, s = function(n) return n end,
@@ -113,6 +117,27 @@ settle()
 S.check("the panel is closed", false, on(panel))
 S.check("the log says why", true, logged[1]:find("no database", 1, true) ~= nil)
 S.check("with a message", 1, #toasts)
+
+-- KOReader lays the book out, ignoring input as it does, and that fails.
+local LaysOut = View:extend{}
+function LaysOut:render(_, x, y)
+    self:hit(x, y, 100, 100, function()
+        ignored.taps, ignored.all = true, true
+        error("no page")
+    end)
+end
+for _, asleep in ipairs{ false, true } do
+    reset()
+    Device.screen_saver_mode = asleep
+    local lays_out = LaysOut:new{}
+    lays_out:show()
+    lays_out:paintTo({})
+    tap(lays_out)
+    settle()
+    S.check(asleep and "asleep, taps stay off" or "taps are taken again", asleep, ignored.taps)
+    S.check(asleep and "and all input with them" or "and all other input", asleep, ignored.all)
+end
+Device.screen_saver_mode = nil
 
 -- One that fails as it closes too.
 reset()

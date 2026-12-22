@@ -20,6 +20,8 @@ stub("ui/widget/booklist", { setBookInfoCacheProperty = function() end })
 stub("ui/widget/container/widgetcontainer", class({}))
 stub("device", { screen = { getWidth = function() return W end, getHeight = function() return H end } })
 stub("datastorage", {})
+stub("logger", { err = print, warn = print })
+stub("ui/time", { s = function(n) return n end, now = function() return 0 end })
 stub("libs/libkoreader-lfs", {})
 -- KOReader's lowercase, for the letters used here.
 local LOWER = { ["İ"] = "i\204\135", ["É"] = "é", ["Ö"] = "ö", ["Ş"] = "ş", ["Ç"] = "ç", ["Œ"] = "œ" }
@@ -168,6 +170,17 @@ it("the same search again shows what was kept; another one replaces it", functio
     Search.showBook(ui, "gate")
     equal(ui.searches(), 2, "searches, for another word")
     equal(shown[#shown].page, 1, "its page of results")
+end)
+
+it("a search that failed is tried again", function()
+    local ui = book(20)
+    local works = ui.document.findAllText
+    function ui.document.findAllText() error("no memory") end
+    Search.showBook(ui, "garden")
+    ui.document.findAllText = works
+    Search.showBook(ui, "garden")
+    equal(ui.searches(), 1, "searches")
+    equal(#shown[#shown].results, 20, "results")
 end)
 
 it("closed, the bar gives the line and the taps back", function()

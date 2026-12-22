@@ -105,7 +105,7 @@ end
 local function install(ui)
     if ui.lexeme_search_bar then return end
     ui.lexeme_search_bar = true
-    ui.view:registerViewModule("lexeme_search_match", Match:new{ ui = ui })
+    ui.view:registerViewModule("lexeme_search_match", require("lexeme/fault").guarded(Match:new{ ui = ui }))
     local area, h = strip(), Screen:getHeight()
     ui:registerTouchZones({
         {

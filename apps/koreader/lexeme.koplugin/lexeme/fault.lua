@@ -4,6 +4,7 @@ fatal and quits. Here the error goes to KOReader's log with its traceback, the s
 message, and the page under it is back. Home can't close (KOReader's file browser is under it): it shows
 a plain page with the way out instead.
 ]]
+local Device = require("device")
 local UIManager = require("ui/uimanager")
 local logger = require("logger")
 local time = require("ui/time")
@@ -31,6 +32,14 @@ function Fault.isShown(view)
     return false
 end
 
+-- KOReader ignores input while it lays a book out: an error there would leave it so, with no tap taken any
+-- more. Asleep, it's left as it is.
+local function takeInput()
+    if Device.screen_saver_mode then return end
+    Device.input:inhibitInput(false)
+    Device:setIgnoreInput(false)
+end
+
 local failed_at = {}
 local function close(view, err)
     log(err)
@@ -45,7 +54,10 @@ local function close(view, err)
         local was_shown = Fault.isShown(view)
         if was_shown and (view.closeAfterFault or not again) then
             local ok, close_err = xpcall(view.closeAfterFault or view.close, Fault.trace, view, "ui")
-            if not ok then log(close_err) end
+            if not ok then
+                takeInput()
+                log(close_err)
+            end
         end
         if Fault.isShown(view) then UIManager:close(view, "ui") end
         view.faulted = nil
@@ -57,6 +69,7 @@ end
 
 -- `view` failed while taking an event.
 function Fault.handling(view, err)
+    takeInput()
     if not view.stays_open then return close(view, err) end
     log(err)
     UIManager:nextTick(function() require("lexeme/toast").show("Something went wrong.", 4) end)

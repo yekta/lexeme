@@ -60,10 +60,13 @@ function Toast:render(bb, x, y, w, h)
 end
 
 -- KOReader gives a toast's touches to what's under it too: a tap on the button would turn the page as well.
+-- One that ends here but began on the page, as selecting text can, is the page's.
+local BEGINS = { touch = true, tap = true, double_tap = true, hold = true, swipe = true }
+
 function Toast:handleEvent(event)
     local ges = self.action and event.handler == "onGesture" and event.args[1]
     local handled = View.handleEvent(self, event)
-    if ges and ges.pos and self:isInside(ges.pos) then event.handler = "onLexemeToastGesture" end
+    if ges and BEGINS[ges.ges] and ges.pos and self:isInside(ges.pos) then event.handler = "onLexemeToastGesture" end
     return handled
 end
 

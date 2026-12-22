@@ -193,7 +193,8 @@ function Search:searchBook(query)
     if not (kept and kept.query == query and kept.flags == flags) then
         local ok, results = pcall(self.ui.document.findAllText, self.ui.document, query, true, 6, 2000, false, flags)
         kept = { query = query, flags = flags, results = ok and results or {}, page = 1 }
-        SearchBar.keep(self.ui, kept)
+        -- One that failed can be tried again.
+        if ok then SearchBar.keep(self.ui, kept) end
     end
     self.results, self.page = kept.results, kept.page
 end

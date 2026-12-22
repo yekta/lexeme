@@ -173,6 +173,14 @@ function Languages.dictionaries(code, names)
     return list
 end
 
+local function hasDictionary(code)
+    Languages.dictionary()
+    for _, dictionary in pairs(dictionaries) do
+        if dictionary.lang == code then return true end
+    end
+    return false
+end
+
 -- The language being read where a word was held: the sentence's when that's clear, otherwise the
 -- book's. nil when neither tells.
 function Languages.reading(sentence, book_language)
@@ -183,8 +191,9 @@ end
 
 --[[
 The language a looked-up word is in. `results` are the dictionary's; the first is the one shown.
-One dictionary language settles it; between several, the sentence decides when it's clear, then
-the dictionary shown. Without a dictionary entry, the sentence, then the book.
+A sentence clearly in a language without a dictionary here settles it: the others only happen to have the
+word. Else one dictionary language does; between several, the sentence decides when it's clear, then the
+dictionary shown. Without a dictionary entry, the sentence, then the book.
 ]]
 function Languages.ofLookup(results, sentence, book_language)
     local candidates, shown = {}, nil
@@ -200,6 +209,7 @@ function Languages.ofLookup(results, sentence, book_language)
     for code in pairs(candidates) do
         count, only = count + 1, code
     end
+    if detected and clear and not candidates[detected] and not hasDictionary(detected) then return detected end
     if count == 1 then return only end
     if count > 1 then
         if detected and clear and candidates[detected] then return detected end

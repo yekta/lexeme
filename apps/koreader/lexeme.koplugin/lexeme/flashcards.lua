@@ -28,14 +28,12 @@ function Flashcards:init()
     self.back = false
     self.mastered = 0
     self.usages = {}
-    self.results = {}
 end
 
 function Flashcards:close()
     if self.html then self.html:free() end
     self.closed = true
     View.close(self, "flashui")
-    if self.on_close then self.on_close() end
 end
 
 function Flashcards:render(bb, x, y, w)
@@ -113,7 +111,8 @@ function Flashcards:usage(entry)
 end
 
 function Flashcards:paintDefinition(bb, entry)
-    local results = self.results[entry.id]
+    -- A card nothing was found for says so until it's turned over, then is looked up again.
+    local results = UI.found(entry) or self.not_found == entry and {}
     local face = F("regular", 37)
     self.pages = 1
     if not results then
@@ -122,7 +121,7 @@ function Flashcards:paintDefinition(bb, entry)
             self.looking_up = true
             UI.lookUp(self.ui, entry, function(found)
                 self.looking_up = false
-                self.results[entry.id] = found
+                self.not_found = #found == 0 and entry or nil
                 if not self.closed then self:refresh() end
             end)
         end
@@ -147,6 +146,7 @@ end
 function Flashcards:dropDefinition()
     if self.html then self.html:free() end
     self.html = nil
+    self.not_found = nil
 end
 
 function Flashcards:flip()

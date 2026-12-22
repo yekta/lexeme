@@ -136,7 +136,8 @@ stub("apps/filemanager/filemanagerbookinfo", { extendProps = function(props) ret
 stub("device", { screen = { getWidth = function() return 1236 end, getHeight = function() return 1648 end } })
 stub("util", { partialMD5 = function(path) return "md5 of " .. path end })
 stub("ffi/util", {})
-stub("datastorage", { getSettingsDir = function() return "/settings" end })
+stub("datastorage", { getSettingsDir = function() return "/settings" end,
+    getDataDir = function() return "/koreader" end })
 
 -- The titles, authors and languages coverbrowser has, by path.
 Kindle.meta = {}

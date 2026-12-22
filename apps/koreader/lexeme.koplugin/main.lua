@@ -145,6 +145,13 @@ local function matchScreenToDarkMode()
     end
 end
 
+-- KOReader works out a new book's checksum on the ReaderUI class (showReader) and clears it only on the reader
+-- opened, so a later book with settings but no checksum yet (a converted book, or one marked as read before it
+-- was opened) took it as its own. Plugins start before the reader looks, so it reads the book's file instead.
+local function forgetLastChecksum()
+    require("apps/reader/readerui").md5_checksum = nil
+end
+
 function Lexeme:init()
     matchScreenToDarkMode()
     require("lexeme/devrestart").watch()
@@ -153,6 +160,7 @@ function Lexeme:init()
     require("lexeme/opening_sleep").install()
     require("lexeme/status").startClock()
     if self.ui.document then
+        forgetLastChecksum()
         Reader.install(self.ui)
         return
     end

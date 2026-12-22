@@ -11,6 +11,7 @@ local lfs = require("libs/libkoreader-lfs")
 local Locations = require("lexeme/locations")
 local Reading = require("lexeme/reading")
 local Streak = require("lexeme/streak")
+local Sync = require("lexeme/sync")
 
 local BookStats = {}
 
@@ -168,10 +169,12 @@ local function speedIn(sessions, known, pages)
         own.placed_seconds >= OWN_SPEED_SECONDS and own_pages or all_pages
 end
 
--- The day KOReader marked the book read, or else when Amazon's reader finished it.
+-- When Home's Finished Books says it was: Amazon's date before the day it was marked read here, or in
+-- Lexeme the other way round.
 local function finishedAt(summary, amazon_finished_at)
     local y, m, d = tostring(summary.modified or ""):match("^(%d+)-(%d+)-(%d+)")
-    if summary.status == "complete" and y then return os.time{ year = y, month = m, day = d, hour = 12 } end
+    local marked_at = summary.status == "complete" and y and os.time{ year = y, month = m, day = d, hour = 12 } or nil
+    if marked_at and (not amazon_finished_at or Sync.isConnected()) then return marked_at end
     return amazon_finished_at
 end
 

@@ -4,12 +4,14 @@ local util = require("util")
 local lfs = require("libs/libkoreader-lfs")
 
 local Across = require("lexeme/across")
+local Fault = require("lexeme/fault")
 local Footer = require("lexeme/footer")
 local HighlightPositions = require("lexeme/highlight_positions")
 local Layout = require("lexeme/layout")
 local Marks = require("lexeme/marks")
 local Notes = require("lexeme/notes")
 local Quick = require("lexeme/quick")
+local ReadMark = require("lexeme/read_mark")
 local Reading = require("lexeme/reading")
 local Selection = require("lexeme/selection")
 local Toolbar = require("lexeme/toolbar")
@@ -61,7 +63,7 @@ local function showEndOfBook(ui)
         return {
             {
                 text = book.status == "complete" and "Mark as unread" or "Mark as read",
-                callback = function() ui.status:markBook() end,
+                callback = function() ReadMark.set(book, book.status ~= "complete", ui.doc_settings) end,
             },
             { text = "Go to beginning", callback = function() ui.gotopage:onGoToBeginning() end },
             { text = "About this book", callback = function() require("lexeme/about").open(book.path, ui) end },
@@ -97,7 +99,7 @@ function Reader.install(ui)
     footer:disableFooter()
     footer.reclaim_height = true
     ui:unRegisterTouchZones({ { id = "readerfooter_tap" }, { id = "readerfooter_hold" } })
-    ui.view:registerViewModule("lexeme_footer", Footer:new{ ui = ui })
+    ui.view:registerViewModule("lexeme_footer", Fault.guarded(Footer:new{ ui = ui }))
     -- The Kindle never marks the corner while it relays out a book.
     ui.view.flipping.paintTo = function() end
 
@@ -118,7 +120,7 @@ function Reader.install(ui)
 
     -- Selections and highlights look like the Kindle's: no fill on selected text, marks
     -- around it instead, and highlights in the Kindle's grey.
-    ui.view:registerViewModule("lexeme_marks", Marks:new{ ui = ui })
+    ui.view:registerViewModule("lexeme_marks", Fault.guarded(Marks:new{ ui = ui }))
     ui.view:registerViewModule("lexeme_vocab_marks", require("lexeme/vocab_marks"):new{ ui = ui })
     ui.view.drawTempHighlight = function() end
     ui.view.highlight.lighten_factor = 71 / 255
@@ -251,7 +253,7 @@ function Reader.install(ui)
     -- definition was found. It's tried again once KOReader has given its spare memory back, and
     -- then the sheet says what happened.
     local raw_sdcv = ui.dictionary.rawSdcv
-    ui.dictionary.rawSdcv = function(dict, words, dict_names, fuzzy_search, sheet)
+    local function ask(dict, words, dict_names, fuzzy_search, sheet)
         local cancelled, results = raw_sdcv(dict, words, dict_names, fuzzy_search, sheet)
         local function failed()
             if not (type(sheet) == "table" and sheet.searching and not sheet.closed) then return false end
@@ -265,6 +267,20 @@ function Reader.install(ui)
         require("logger").warn("Lexeme: the dictionary couldn't be started")
         sheet.lookup_failed = true
         return false, {}
+    end
+    -- In Turkish, with a Turkish dictionary there, a word is looked up by the words it can be a form of too.
+    ui.dictionary.rawSdcv = function(dict, words, dict_names, fuzzy_search, sheet)
+        local Languages = require("lexeme/languages")
+        if #Languages.dictionaries("tr", dict_names) > 0
+            and Languages.reading(context(words[1]), ui.doc_props and ui.doc_props.language) == "tr" then
+            local cancelled, results = require("lexeme/turkish").lookUp(words[1], function(candidates)
+                return ask(dict, candidates, dict_names, false, sheet)
+            end)
+            if cancelled or results or (type(sheet) == "table" and sheet.lookup_failed) then
+                return cancelled, results or {}
+            end
+        end
+        return ask(dict, words, dict_names, fuzzy_search, sheet)
     end
     local show_highlight_menu = ui.highlight.onShowHighlightMenu
     ui.highlight.onShowHighlightMenu = function(highlight, index)

@@ -1,4 +1,4 @@
--- A Kindle dialog asking for a number from 1 to `max`, with a number pad under it.
+-- A Kindle dialog asking for a number from `min` to `max`, with a number pad under it.
 local D = require("lexeme/draw")
 local Dialog = require("lexeme/dialog")
 local Keyboard = require("lexeme/keyboard")
@@ -9,6 +9,7 @@ local NumberEntry = View:extend{
     intro = nil,
     legend = nil,
     ok_text = "OK",
+    min = 1,
     max = nil,
     on_ok = nil,
     background = false,
@@ -28,7 +29,7 @@ end
 
 function NumberEntry:value()
     local n = tonumber(self.digits)
-    if not n or n < 1 or n > self.max then return nil end
+    if not n or n < self.min or n > self.max then return nil end
     return n
 end
 

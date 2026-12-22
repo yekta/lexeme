@@ -67,15 +67,64 @@ local FOLDS = {
     ["ç"] = "c", ["é"] = "e", ["è"] = "e", ["ê"] = "e", ["ë"] = "e", ["î"] = "i", ["ï"] = "i",
     ["í"] = "i", ["ì"] = "i", ["ı"] = "i", ["ñ"] = "n", ["ô"] = "o", ["ö"] = "o", ["ó"] = "o",
     ["ò"] = "o", ["õ"] = "o", ["ø"] = "o", ["œ"] = "oe", ["ù"] = "u", ["û"] = "u", ["ü"] = "u",
-    ["ú"] = "u", ["ÿ"] = "y", ["ş"] = "s", ["ğ"] = "g", ["ß"] = "ss",
+    ["ú"] = "u", ["ÿ"] = "y", ["ş"] = "s", ["ğ"] = "g", ["ß"] = "ss", ["ā"] = "a", ["ă"] = "a",
+    ["ą"] = "a", ["ć"] = "c", ["č"] = "c", ["ď"] = "d", ["đ"] = "d", ["ē"] = "e", ["ė"] = "e",
+    ["ę"] = "e", ["ě"] = "e", ["ģ"] = "g", ["ī"] = "i", ["į"] = "i", ["ķ"] = "k", ["ļ"] = "l",
+    ["ľ"] = "l", ["ł"] = "l", ["ń"] = "n", ["ņ"] = "n", ["ň"] = "n", ["ō"] = "o", ["ő"] = "o",
+    ["ř"] = "r", ["ś"] = "s", ["š"] = "s", ["ţ"] = "t", ["ť"] = "t", ["ū"] = "u", ["ů"] = "u",
+    ["ű"] = "u", ["ų"] = "u", ["ý"] = "y", ["ź"] = "z", ["ż"] = "z", ["ž"] = "z",
 }
 
 -- Text with case and accents left out, for matching and sorting: "École", "ecole" and "ÉCOLE"
 -- are the same, and so are "İstanbul" and "istanbul" (a combining mark left after lowercasing,
 -- like the dot of "İ", is dropped).
 function Languages.fold(text)
-    text = Utf8Proc.lowercase(text or "")
+    if not text then return "" end
+    if not text:find("[\128-\255]") then return text:lower() end
+    text = Utf8Proc.lowercase(text)
     return (text:gsub("[\195-\197][\128-\191]", FOLDS):gsub("\204[\128-\191]", ""):gsub("\205[\128-\175]", ""))
+end
+
+-- Where `query` first is in `text`, as byte positions in it, whatever the case and accents of either:
+-- folding changes how many bytes a letter takes, so each letter of `text` is folded by itself.
+function Languages.find(text, query)
+    query = Languages.fold(query)
+    if query == "" then return nil end
+    local folded, first, last = {}, {}, {}
+    local length = 0
+    for from, letter in text:gmatch("()([^\128-\191][\128-\191]*)") do
+        local plain = letter:byte() < 128 and letter:lower() or Languages.fold(letter)
+        folded[#folded + 1] = plain
+        for i = length + 1, length + #plain do first[i], last[i] = from, from + #letter - 1 end
+        length = length + #plain
+    end
+    local s, e = table.concat(folded):find(query, 1, true)
+    if not s then return nil end
+    -- Accents written as marks of their own fold to nothing: those after the match's last letter are in it.
+    local stop = last[e]
+    while true do
+        local mark = text:match("^[\204\205][\128-\191]", stop + 1)
+        if not mark or Languages.fold(mark) ~= "" then break end
+        stop = stop + 2
+    end
+    return first[s], stop
+end
+
+-- The space between a whole word and the text before or after it in a book, "" or " ". One that touches a
+-- letter or a mark that closes was on another line, which left no space between them; one that touches
+-- anything else (an apostrophe, a hyphen, a note's number) belongs to it.
+local CLOSING = { [","] = true, [";"] = true, [":"] = true, ["."] = true, ["!"] = true, ["?"] = true, ["…"] = true }
+
+local function isLetter(char) return char:find("^[%a\195-\223]") ~= nil end
+
+function Languages.spaceBefore(before)
+    local last = (before or ""):match("[%z\1-\127\194-\244][\128-\191]*$") or " "
+    return (last:find("[%s%d]") or isLetter(last) or CLOSING[last]) and " " or ""
+end
+
+function Languages.spaceAfter(after)
+    local first = (after or ""):match("^[%z\1-\127\194-\244][\128-\191]*") or " "
+    return (first:find("%s") or isLetter(first)) and " " or ""
 end
 
 -- Punctuation outside ASCII, replaced whole: a character class would match the bytes of letters.
@@ -166,6 +215,14 @@ function Languages.dictionaries(code, names)
     return list
 end
 
+local function hasDictionary(code)
+    Languages.dictionary()
+    for _, dictionary in pairs(dictionaries) do
+        if dictionary.lang == code then return true end
+    end
+    return false
+end
+
 -- The language being read where a word was held: the sentence's when that's clear, otherwise the
 -- book's. nil when neither tells.
 function Languages.reading(sentence, book_language)
@@ -176,8 +233,9 @@ end
 
 --[[
 The language a looked-up word is in. `results` are the dictionary's; the first is the one shown.
-One dictionary language settles it; between several, the sentence decides when it's clear, then
-the dictionary shown. Without a dictionary entry, the sentence, then the book.
+A sentence clearly in a language without a dictionary here settles it: the others only happen to have the
+word. Else one dictionary language does; between several, the sentence decides when it's clear, then the
+dictionary shown. Without a dictionary entry, the sentence, then the book.
 ]]
 function Languages.ofLookup(results, sentence, book_language)
     local candidates, shown = {}, nil
@@ -193,6 +251,7 @@ function Languages.ofLookup(results, sentence, book_language)
     for code in pairs(candidates) do
         count, only = count + 1, code
     end
+    if detected and clear and not candidates[detected] and not hasDictionary(detected) then return detected end
     if count == 1 then return only end
     if count > 1 then
         if detected and clear and candidates[detected] then return detected end

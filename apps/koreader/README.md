@@ -8,10 +8,18 @@ sends words and reading data to Lexeme.
 The scripts reach the Kindle over SSH. Set `KINDLE_HOST` to an SSH host
 (an entry in `~/.ssh/config` with key login as root); the default is `kindle`.
 
-- `pnpm run deploy` (`scripts/deploy.sh`) copies the plugin, checks every file
-  compiles, and has KOReader restart itself, which it only listens for in dev
-  mode. Wait about 25 seconds after a restart before tapping; earlier touches
-  are dropped.
+- `pnpm run deploy` (`scripts/deploy.sh`) copies the plugin beside the one in
+  use, checks that all of it arrived and compiles, puts it in place, and has
+  KOReader restart itself, which it only listens for in dev mode. Wait about 25
+  seconds after a restart before tapping; earlier touches are dropped. The
+  version it replaced stays as `plugins/lexeme.old`: to go back, move
+  `lexeme.koplugin` away, name that one `lexeme.koplugin`, and restart.
+- `scripts/speed-check.sh "<a finished book's file name>" > before.txt`, in dev
+  mode, times opening the book, page turns, look-ups, Home, the Library and
+  waking, always in the same way, with the most memory KOReader took. Run it
+  before and after installing a change, then
+  `scripts/speed-check.sh compare before.txt after.txt`. It takes about five
+  minutes and refuses a book that isn't marked as read.
 - `scripts/dev-mode.sh on` before testing on a Kindle someone reads on: it
   snapshots what reading leaves behind (statistics, look-ups, highlights,
   positions, history, the sync outbox) and pauses syncing, with "Dev Mode" shown by
@@ -95,6 +103,26 @@ dictionaries sort "É" beside "é", so sdcv misses words like "école" or
 `scripts/sort_stardict.py <dictionary.ifo> <out dir>` re-sorts both files;
 copy them over the dictionary's and delete its `.oft` caches.
 
+### Turkish
+
+With a Turkish dictionary there, a word read in Turkish (its sentence's
+language, or else the book's) is looked up by the words it can be a form of:
+"gidiyordu" finds *gitmek*, "burnunu" *burun*, "Ankara'da" *Ankara*. A Turkish
+verb has some 900 forms. Listed in the `.syn`, they'd be 2.9 million lines
+that sdcv reads at every look-up in any language, so `lexeme/turkish.lua`
+takes the endings off instead, as Turkish spelling checkers do: a beginning of
+the word is a possible stem when the rest can be read as Turkish endings in
+their order, with the right vowels and consonants. Its candidates go to sdcv
+in one look-up, by their exact spelling, since sdcv lowercases "I" to "i". The
+sheet shows the word's own entry and the likeliest word it can be a form of,
+or the two likeliest. When nothing is found, KOReader's own search is next.
+
+`scripts/turkish_dictionary.py` builds the dictionary from kaikki.org's Turkish
+Wiktionary data (about 440 MB to download, 4.5 MB built): the headwords with
+their meanings in English, and in the `.syn` only what the endings can't
+reach, with spellings without capitals and circumflexes. The text is
+Wiktionary's, under CC BY-SA 4.0 and the GFDL, as the `.ifo` says.
+
 ### Kindle locations
 
 A place in a book is in the last location starting at or before it, where
@@ -138,6 +166,28 @@ screen's thread. A converted book's count comes from its marks file without
 opening it; a book with marks is loaded but not laid out, a book over 8 MB
 waits until it's next opened, and none is closed in the child, which would
 write its layout to crengine's cache.
+
+### Saving on a full disk
+
+KOReader writes settings, highlights and positions over the old file without
+checking that the new one arrived. With the storage full, the first save left an
+empty file beside a good backup, and the next, a minute later, put the empty one
+over the backup. `lexeme/safe_save.lua` replaces the two functions that do it:
+a save goes to `<file>.new`, every step is checked, and only a whole file takes
+the old one's place, as Android's AtomicFile does it. `.old` is made as KOReader
+makes it, but only from a whole file. When a save fails the old file stays, the
+reader is told that storage is full, and what's in memory is saved once there's
+room. It costs a rename and at most a stat a save. Home says when less than
+100 MB is left (`lexeme/storage.lua`).
+
+### When a screen fails
+
+KOReader quits on an error in a screen's drawing or tap. `View:paintTo` and `View:handleEvent` catch it
+(`lexeme/fault.lua`): the error goes to KOReader's `crash.log` with its traceback, the screen closes with a
+short message, and one that fails again within a minute closes without its `on_close`, which could open it
+again. Home stays, with a plain page that leads to the other tab or out of KOReader. What draws over the page
+is registered through `Fault.guarded`. An error in something scheduled (`UIManager:nextTick`, `scheduleIn`)
+isn't caught.
 
 ### Opening long books
 
@@ -190,7 +240,15 @@ Lexeme follows links and notes as Amazon's reader does (measured off it, see
   or the page grid keeps the toolbar open with a "Back to loc 2,147" button, and
   a dot on the slider for each place it can go back to. Which places it keeps
   follows Amazon's rules, written out in `backstack.lua`.
+- A search result in a book opens with a bar in the same place: "Back to
+  results", the result before and the one after, and an X
+  (`lexeme/search_bar.lua`). The results are kept until the book closes.
 - A long press on a note's number doesn't select it.
+
+In a book that shows its printed edition's page numbers, Go To, the contents
+list, the page overview, search results and the notebook use the same numbers
+(`Progress.printed`). A number the book hasn't goes to the page before it, and
+one whose pages are all numbered i, ii... is asked for by its screen pages.
 
 KOReader's in-page footnotes (on by default) are left out of the stylesheet:
 the Kindle keeps notes where the book has them, at the text's size. That
@@ -240,9 +298,14 @@ A few things Amazon's reader doesn't do:
   write highlights and notes with KOReader's exporter (`lexeme/export.lua`) as
   Markdown, a web page or Amazon's My Clippings format, into `Exported Notes`
   at the top of the Kindle's storage. A book's file is named after it, every
-  book's is `All books`; each export replaces the last. "All notes" are the
+  book's is `All books`; each export replaces the last once it is
+  written. "All notes" are the
   books opened in KOReader and Amazon's `My Clippings.txt`, whose highlights
   get the plain highlight style KOReader's templates need.
+- **Undo** stays up for a few seconds after a highlight, note or bookmark is
+  removed, on the page, in the notebook or on the note card
+  (`lexeme/annotations.lua`). What was removed comes back with its note,
+  colour, dates and place.
 - **Brightness and warmth** follow a finger slid up or down along the left and
   right edges of the page, as on a Kobo (`lexeme/edge_light.lua`), once
   Settings > Screen and brightness turns it on (off by default). Only a slide
@@ -251,6 +314,9 @@ A few things Amazon's reader doesn't do:
 - **Language** in the library's Filters lists the languages the books are in,
   from coverbrowser's metadata, read in one query (asking book by book reads
   every cover too: seconds instead of 0.2 s).
+- **Daily reading goal** (Settings > Home and library, 15 minutes by default) is
+  what Home's calendar and the streak screen measure a day by. With a Lexeme
+  account the goal set there counts, and the row isn't shown.
 - **Mark words you're learning** (Settings > Reading options, off by default)
   draws a dotted line under Vocabulary Builder's Learning words in the book's
   language (`lexeme/vocab_marks.lua`). A page's text is checked against them

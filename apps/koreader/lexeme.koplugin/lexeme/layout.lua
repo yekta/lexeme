@@ -145,6 +145,12 @@ function Layout.currentFont(ui)
     return { label = current or "", name = current }
 end
 
+-- Without laying the book out again.
+local function applyFont(ui, name)
+    ui.font.font_face = name
+    ui.document:setFontFace(name)
+end
+
 function Layout.setFont(ui, name)
     ui.font:onSetFont(name)
     set("lexeme_font", name)
@@ -406,9 +412,7 @@ function Layout.applyBeforeRender(ui)
     document._document:setIntProperty("crengine.style.floating.punctuation.enabled", 0)
     if stylesheet then ui.typeset.css = stylesheet end
     document:setStyleSheet(ui.typeset.css, ui.styletweak:getCssText())
-    local font = Layout.get("lexeme_font")
-    ui.font.font_face = font
-    document:setFontFace(font)
+    applyFont(ui, Layout.get("lexeme_font"))
     applyPublisherFont(ui)
     applySize(ui)
     applyBold(ui)
@@ -435,19 +439,43 @@ Layout.THEMES = {
 
 local HIDDEN_BY_DEFAULT = { low_vision = true }
 
-function Layout.savedThemes()
-    return G_reader_settings:readSetting("lexeme_saved_themes") or {}
-end
-
 local function setSavedThemes(themes)
     G_reader_settings:saveSetting("lexeme_saved_themes", themes)
+end
+
+local function themeKey(theme)
+    return "saved#" .. theme.id
+end
+
+local function nextThemeId(themes)
+    local id = 1
+    for _, theme in ipairs(themes) do id = math.max(id, (theme.id or 0) + 1) end
+    return id
+end
+
+function Layout.savedThemes()
+    local themes = G_reader_settings:readSetting("lexeme_saved_themes") or {}
+    -- Themes used to go by their name, two of one name as one: each gets an id, and is shown or hidden as before.
+    local hidden, named = G_reader_settings:readSetting("lexeme_hidden_themes") or {}, false
+    for _, theme in ipairs(themes) do
+        if not theme.id then
+            named = true
+            theme.id = nextThemeId(themes)
+            hidden[themeKey(theme)] = hidden["saved:" .. theme.label]
+        end
+    end
+    if named then
+        setSavedThemes(themes)
+        G_reader_settings:saveSetting("lexeme_hidden_themes", hidden)
+    end
+    return themes
 end
 
 -- Every theme, saved ones first, each with a stable `key`.
 function Layout.allThemes()
     local themes = {}
     for i, theme in ipairs(Layout.savedThemes()) do
-        local copy = { key = "saved:" .. theme.label, label = theme.label, saved = i }
+        local copy = { key = themeKey(theme), label = theme.label, saved = i }
         for k, v in pairs(theme) do if copy[k] == nil then copy[k] = v end end
         table.insert(themes, copy)
     end
@@ -484,16 +512,26 @@ end
 -- A theme is for every book: one keeping a size of its own takes the theme's.
 function Layout.applyTheme(ui, theme)
     if Layout.bookSize(ui) then saveBookSize(ui, nil) end
-    if theme.font then Layout.setFont(ui, theme.font) end
-    Layout.setBold(ui, theme.bold or 0)
-    Layout.setSize(ui, theme.size)
-    Layout.setLineSpacing(ui, theme.line_spacing)
-    Layout.setMargins(ui, theme.margins)
+    set("lexeme_bold", theme.bold or 0)
+    set("lexeme_size", theme.size)
+    set("lexeme_line_spacing", theme.line_spacing)
+    set("lexeme_margins", theme.margins)
+    if theme.font then
+        set("lexeme_font", theme.font)
+        G_reader_settings:saveSetting("cre_font", theme.font)
+        applyFont(ui, theme.font)
+    end
+    applyBold(ui)
+    applySize(ui)
+    Layout.applyMargins(ui)
+    -- The one step that lays the book out, with all of the above.
+    applyCss(ui)
 end
 
 function Layout.saveTheme(label, ui)
     local themes = Layout.savedThemes()
     table.insert(themes, 1, {
+        id = nextThemeId(themes),
         label = label,
         font = Layout.get("lexeme_font"),
         bold = Layout.get("lexeme_bold"),
@@ -512,7 +550,9 @@ end
 
 function Layout.deleteTheme(index)
     local themes = Layout.savedThemes()
-    table.remove(themes, index)
+    local theme = table.remove(themes, index)
+    -- The next theme saved may get its id.
+    Layout.setHidden({ key = themeKey(theme) }, nil)
     setSavedThemes(themes)
 end
 

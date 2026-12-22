@@ -2,13 +2,13 @@
 The search screen: a search field, live matches, the keyboard, and a results
 page. In the library it searches titles and authors; in a book, the book's text.
 ]]
-local Event = require("ui/event")
 local UIManager = require("ui/uimanager")
 
 local Books = require("lexeme/books")
 local D = require("lexeme/draw")
 local Keyboard = require("lexeme/keyboard")
 local Languages = require("lexeme/languages")
+local Progress = require("lexeme/progress")
 local Status = require("lexeme/status")
 local View = require("lexeme/view")
 
@@ -17,6 +17,9 @@ local Search = View:extend{
     mode = "library",
     shell = nil, -- library mode
     ui = nil, -- book mode
+    query = nil,
+    results = nil, -- set once a search is submitted
+    page = 1, -- of the results
     swallows_gestures = true,
 }
 
@@ -24,9 +27,7 @@ local MAX_HISTORY = 8
 
 function Search:init()
     View.init(self)
-    self.query = ""
-    self.results = nil -- set once a search is submitted
-    self.page = 1
+    self.query = self.query or ""
     self.keyboard = Keyboard.new{
         on_input = function(text, is_suggestion) self:input(text, is_suggestion) end,
         on_backspace = function() self:backspace() end,
@@ -128,7 +129,7 @@ function Search:submit(quiet)
     if self.mode == "library" then
         self.results = self:libraryMatches(query)
     else
-        self.results = self:bookMatches(query)
+        self:searchBook(query)
     end
     if not quiet then self:refresh("flashui") end
 end
@@ -184,10 +185,24 @@ function Search:searchFlags(query)
     return lang == "en" and EXACT or FOLDED
 end
 
-function Search:bookMatches(query)
-    local ok, results = pcall(self.ui.document.findAllText, self.ui.document, query, true, 6, 2000, false,
-        self:searchFlags(query))
-    return ok and results or {}
+-- The last search in the book is kept until the book closes (lexeme/search_bar.lua): asked for again,
+-- it shows at once, on the page of results it was left on.
+function Search:searchBook(query)
+    local SearchBar = require("lexeme/search_bar")
+    local flags, kept = self:searchFlags(query), SearchBar.kept(self.ui)
+    if not (kept and kept.query == query and kept.flags == flags) then
+        local ok, results = pcall(self.ui.document.findAllText, self.ui.document, query, true, 6, 2000, false, flags)
+        kept = { query = query, flags = flags, results = ok and results or {}, page = 1 }
+        -- One that failed can be tried again.
+        if ok then SearchBar.keep(self.ui, kept) end
+    end
+    self.results, self.page = kept.results, kept.page
+end
+
+function Search:openResult(index)
+    self:close()
+    self.ui.link:addCurrentLocationToStack()
+    require("lexeme/search_bar").open(self.ui, index)
 end
 
 -- Where a result is, as the footer counts: its location in location mode, otherwise its page.
@@ -197,7 +212,8 @@ function Search:placeLabel(item)
         local location = Locations.ahead(self.ui, item.start)
         if location then return "Location " .. Locations.format(location) end
     end
-    return "Page " .. self.ui.bookmark:getBookmarkPageString(item.start)
+    local printed = Progress.printedLabel(self.ui, item.start)
+    return "Page " .. (printed or self.ui.bookmark:getBookmarkPageString(item.start))
 end
 
 -- Painting ----------------------------------------------------------------------------
@@ -261,6 +277,7 @@ function Search:paintHistory(bb, x, y, w)
     D.rect(bb, x + w - D.s(120) - cw, y + D.s(318), cw, D.s(2))
     self:pressable(x + w - D.s(140) - cw, y + D.s(260), cw + D.s(40), D.s(80), function()
         self:saveHistory({})
+        if self.mode == "book" then require("lexeme/search_bar").keep(self.ui, nil) end
         self:refresh()
     end, { x = x + w - D.s(120) - cw, y = y + D.s(310 - 32), w = cw, h = D.s(42) })
     for i, query in ipairs(history) do
@@ -274,11 +291,11 @@ function Search:paintHistory(bb, x, y, w)
     end
 end
 
--- Draws text with the first case-insensitive match of `query` in bold.
+-- Draws text with the first match of `query` in bold, found as the search finds it.
 local function textWithMatch(bb, x, baseline, text, query, max_w)
     local regular, bold = D.face("regular", 34), D.face("bold", 34)
     text = D.fit(regular, text, max_w)
-    local s, e = text:lower():find(query:lower(), 1, true)
+    local s, e = Languages.find(text, query)
     if not s then return D.text(bb, x, baseline, regular, text) end
     local cx = x
     cx = cx + D.text(bb, cx, baseline, regular, text:sub(1, s - 1))
@@ -355,9 +372,20 @@ function Search:showInLibrary()
     self:close("flashui")
 end
 
+-- A result with the words around it, and the whole word when only some of it matches. A PDF's text comes
+-- as words, marks and all, without the spaces between them.
+local function snippetOf(item)
+    local before, after = item.prev_text or "", item.next_text or ""
+    local in_pdf = type(item.start) == "number"
+    local text = (item.matched_word_prefix or "") .. (item.matched_text or "") .. (item.matched_word_suffix or "")
+    text = before:gsub("%s+$", "") .. (in_pdf and " " or Languages.spaceBefore(before)) .. text
+        .. (in_pdf and " " or Languages.spaceAfter(after)) .. after:gsub("^%s+", "")
+    return (text:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
 function Search:paintBookResults(bb, x, y, w, h)
     D.rect(bb, x, y + D.s(244), w, D.s(3), D.gray(170))
-    local per_page = 6
+    local per_page = require("lexeme/search_bar").PER_PAGE
     local total = #self.results
     D.text(bb, x + D.s(57), y + D.s(312), D.face("bold", 34),
         total == 0 and "No results in this book" or string.format("%d results in this book", total))
@@ -365,10 +393,7 @@ function Search:paintBookResults(bb, x, y, w, h)
     for i = first, math.min(total, first + per_page - 1) do
         local item = self.results[i]
         local top = y + D.s(360 + (i - first) * 190)
-        local before, after = item.prev_text or "", item.next_text or ""
-        local gap_before = (before == "" or before:find("%s$")) and "" or " "
-        local gap_after = (after == "" or after:find("^[%s%p]")) and "" or " "
-        local snippet = before .. gap_before .. (item.matched_text or "") .. gap_after .. after
+        local snippet = snippetOf(item)
         local lines = D.wrap(D.face("regular", 32), snippet, w - D.s(180), 2)
         local baseline = top + D.s(40)
         for _, line in ipairs(lines) do
@@ -377,13 +402,7 @@ function Search:paintBookResults(bb, x, y, w, h)
         end
         D.text(bb, x + D.s(57), baseline + D.s(4), D.face("regular", 26), self:placeLabel(item), D.gray(85))
         D.rect(bb, x + D.s(39), top + D.s(176), w - D.s(170), D.s(2), D.gray(170))
-        self:hit(x, top, w - D.s(110), D.s(180), function()
-            self:close()
-            self.ui.link:addCurrentLocationToStack()
-            require("lexeme/backstack").jump(self.ui, function()
-                self.ui:handleEvent(Event:new("GotoXPointer", item.start, item.start))
-            end)
-        end)
+        self:hit(x, top, w - D.s(110), D.s(180), function() self:openResult(i) end)
     end
     local pages = math.max(1, math.ceil(total / per_page))
     if pages > 1 then
@@ -407,7 +426,7 @@ end
 
 function Search:onSwipe(direction)
     if not self.results or self.mode ~= "book" then return end
-    local pages = math.max(1, math.ceil(#self.results / 6))
+    local pages = math.max(1, math.ceil(#self.results / require("lexeme/search_bar").PER_PAGE))
     if direction == "north" then self:turn(1, pages) elseif direction == "south" then self:turn(-1, pages) end
     return true
 end
@@ -435,6 +454,13 @@ function Search.showBook(ui, query)
         search:submit(true)
     end
     UIManager:show(search, "flashui")
+end
+
+-- The results of the last search in the book, on the page with the result open.
+function Search.showResults(ui)
+    local kept = require("lexeme/search_bar").kept(ui)
+    UIManager:show(Search:new{ mode = "book", ui = ui, query = kept.query, results = kept.results,
+        page = kept.page }, "flashui")
 end
 
 return Search

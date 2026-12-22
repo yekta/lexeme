@@ -864,29 +864,55 @@ function Locations.lastPage(count, labelOf)
     return highest and tostring(highest) or last
 end
 
--- The print edition's page at the current page, from a converted book's print pages, and its page
--- count (Locations.lastPage); nil without any. A binary search places only the few it compares.
-function Locations.printPage(ui)
+-- A converted book's print pages, and what's worked out about them in the layout it has now; nil
+-- without any.
+local function printedBook(ui)
     local document = ui.document
     if not (ui.rolling and document and ui.doc_settings) then return nil end
     local entry = book(ui)
     local map = printPages(ui, entry)
     if type(map) ~= "table" or #map == 0 then return nil end
-    local page, layout = document:getCurrentPage(), document:getPageCount()
+    -- Two layouts can have the same page count.
+    local layout = document:getPageCount() .. " " .. tostring(ui.rolling.rendering_hash)
     if not (entry.print and entry.print.layout == layout) then
         entry.print = { layout = layout, starts = {}, labels = {} }
     end
-    local cache = entry.print
+    return map, entry.print, entry
+end
+
+-- The page of the book where its print page `i` starts; math.huge when the book hasn't its place.
+local function printStart(document, map, cache, i)
+    local start = cache.starts[i]
+    if start == nil then
+        local xpointer = document:getNormalizedXPointer(map[i].target)
+        start = xpointer and xpointer ~= "" and document:getPageFromXPointer(xpointer) or math.huge
+        cache.starts[i] = start
+    end
+    return start
+end
+
+-- A converted book's print pages in order: how many, and the label of each and the page it starts
+-- on (nil when the book hasn't its place), as functions of its number. nil without any.
+function Locations.printedPages(ui)
+    local map, cache = printedBook(ui)
+    if not map then return nil end
+    local document = ui.document
+    return #map, function(i) return map[i].label end, function(i)
+        local start = printStart(document, map, cache, i)
+        return start < math.huge and start or nil
+    end
+end
+
+-- The print edition's page at `page` (by default the current one), from a converted book's print
+-- pages, and its page count (Locations.lastPage); nil without any. A binary search places only the
+-- few it compares.
+function Locations.printPage(ui, page)
+    local map, cache, entry = printedBook(ui)
+    if not map then return nil end
+    local document = ui.document
+    page = page or document:getCurrentPage()
     if cache.labels[page] == nil then
-        local found = lastFitting(#map, function(i)
-            local start = cache.starts[i]
-            if start == nil then
-                local xpointer = document:getNormalizedXPointer(map[i].target)
-                start = xpointer and xpointer ~= "" and document:getPageFromXPointer(xpointer) or math.huge
-                cache.starts[i] = start
-            end
-            return start <= page
-        end)
+        local found = lastFitting(#map, function(i) return printStart(document, map, cache, i) <= page end)
         cache.labels[page] = found > 0 and map[found].label or false
     end
     if entry.print_count_of ~= map then

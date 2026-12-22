@@ -16,6 +16,7 @@ local Shell = require("lexeme/shell")
 
 D.setIconDir(plugin_root .. "/icons")
 Layout.setStylesheet(plugin_root .. "/kindle.css")
+require("lexeme/safe_save").install()
 Lockscreen.setup()
 require("lexeme/wifi").setup()
 require("lexeme/screenshot").setup()
@@ -145,6 +146,13 @@ local function matchScreenToDarkMode()
     end
 end
 
+-- KOReader works out a new book's checksum on the ReaderUI class (showReader) and clears it only on the reader
+-- opened, so a later book with settings but no checksum yet (a converted book, or one marked as read before it
+-- was opened) took it as its own. Plugins start before the reader looks, so it reads the book's file instead.
+local function forgetLastChecksum()
+    require("apps/reader/readerui").md5_checksum = nil
+end
+
 function Lexeme:init()
     matchScreenToDarkMode()
     require("lexeme/devrestart").watch()
@@ -153,6 +161,7 @@ function Lexeme:init()
     require("lexeme/opening_sleep").install()
     require("lexeme/status").startClock()
     if self.ui.document then
+        forgetLastChecksum()
         Reader.install(self.ui)
         return
     end
@@ -226,6 +235,7 @@ end
 -- A highlight or note added, changed or removed goes to Lexeme without waiting for the book to close.
 function Lexeme:onAnnotationsModified()
     if not self.ui.document then return end
+    require("lexeme/toolbar").forgetThumbnails()
     self.ui:saveSettings()
     require("lexeme/sync").soon()
 end
@@ -234,9 +244,11 @@ function Lexeme:onCloseDocument()
     -- A note being written in the card is kept, as closing the card would.
     local NoteEditor = package.loaded["lexeme/note_editor"]
     if NoteEditor then NoteEditor.keepOpen() end
+    require("lexeme/annotations").forgetUndo()
     require("lexeme/memory").soon()
     require("lexeme/cachesave").stop()
     require("lexeme/footer").stopClock()
+    require("lexeme/toolbar").forgetThumbnails()
     require("lexeme/highlight_positions").save(self.ui)
     require("lexeme/sync").soon()
 end
@@ -255,6 +267,9 @@ function Lexeme:onSaveSettings()
 end
 
 function Lexeme:onSuspend()
+    -- The note being written, should the battery run out before the Kindle wakes.
+    local NoteEditor = package.loaded["lexeme/note_editor"]
+    if NoteEditor then NoteEditor.storeOpen() end
     require("lexeme/vocabulary").close()
     -- Once the sleep cover is drawn.
     UIManager:tickAfterNext(writeLibraryCache)
@@ -310,6 +325,7 @@ function Lexeme:createShell()
         open_book = function(path) self:openBook(path) end,
         menu_items = function() return self:homeMenuItems() end,
         open_settings = function() self:openSettings() end,
+        exit = function() self:exitKOReader() end,
     }
 end
 
@@ -394,6 +410,11 @@ function Lexeme:openBook(path)
     end)
 end
 
+function Lexeme:exitKOReader()
+    require("lexeme/leaving").exiting()
+    self.ui.menu:exitOrRestart()
+end
+
 function Lexeme:homeMenuItems()
     return {
         { text = "Vocabulary Builder", callback = function() require("lexeme/vocabulary_screen").show(self.ui) end },
@@ -413,13 +434,7 @@ function Lexeme:homeMenuItems()
             text = "Restart KOReader",
             callback = function() self.ui.menu:exitOrRestart(function() UIManager:restartKOReader() end) end,
         },
-        {
-            text = "Exit KOReader",
-            callback = function()
-                require("lexeme/leaving").exiting()
-                self.ui.menu:exitOrRestart()
-            end,
-        },
+        { text = "Exit KOReader", callback = function() self:exitKOReader() end },
     }
 end
 

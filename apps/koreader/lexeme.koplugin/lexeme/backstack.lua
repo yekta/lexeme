@@ -129,12 +129,9 @@ function Back.label(ui, xp, grouped)
     if location then
         return "loc " .. (grouped and Locations.format(location) or tostring(location))
     end
+    local printed = require("lexeme/progress").printedLabel(ui, xp)
+    if printed then return "page " .. printed end
     local page = Back.page(ui, xp)
-    local pagemap = ui.pagemap
-    if pagemap and pagemap.has_pagemap and pagemap.getXPointerPageLabel then
-        local label = pagemap:getXPointerPageLabel(xp, true)
-        if label and label ~= "" then return "page " .. label end
-    end
     return "page " .. (grouped and Locations.format(page) or tostring(page))
 end
 

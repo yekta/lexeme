@@ -64,6 +64,19 @@ local function bookMetadata(path, mtime, manager)
     return meta
 end
 
+-- The day a book was marked read and, for a converted copy, the Amazon id of the book it was made from,
+-- both from its settings; kept with KOReader's book info, which the library cache file holds while those
+-- settings are unchanged, so they're read once.
+local function markedReadOn(path, info)
+    if info.lexeme_read_on == nil or info.lexeme_amazon_id == nil then
+        local settings = DocSettings:open(path)
+        local summary = settings:readSetting("summary")
+        info.lexeme_read_on = summary and summary.modified or false
+        info.lexeme_amazon_id = require("lexeme/amazon_import").bookId(settings) or false
+    end
+    return info.lexeme_read_on or nil, info.lexeme_amazon_id or nil
+end
+
 -- `arrived`: when the file was put on the device (see AmazonLibrary.lastOpened).
 local function describe(path, file, mtime, read_times, manager, arrived)
     local kind = KINDS[(file:match("%.([^.]+)$") or ""):lower()]
@@ -78,6 +91,13 @@ local function describe(path, file, mtime, read_times, manager, arrived)
     book.opened = info.been_opened
     book.percent = info.percent_finished
     book.status = info.been_opened and (info.status or "reading") or "new"
+    -- Settings without a position are of a book that was only marked, never opened in KOReader.
+    local only_marked = info.been_opened and not info.percent_finished
+    if only_marked and book.status == "reading" then book.status = "new" end
+    -- A book in the history has its settings read when finished books are counted (Reading.finished).
+    if book.status == "complete" and not read_times[path] then
+        book.read_on, book.amazon_id = markedReadOn(path, info)
+    end
     book.last_read = read_times[path] or 0
     -- What the Kindle's own reader did with the book: its progress until KOReader opens the
     -- book, and its last open for the "recent" order.
@@ -87,9 +107,13 @@ local function describe(path, file, mtime, read_times, manager, arrived)
         local converted = path:find("/Converted/", 1, true)
         local opened = converted and amazon.last_access or AmazonLibrary.lastOpened(amazon, arrived)
         book.last_read = math.max(book.last_read, opened)
-        if not info.been_opened and (amazon.percent > 0 or amazon.read) then
+        if not info.percent_finished and (amazon.percent > 0 or amazon.read) then
             book.percent = amazon.percent
-            book.status = amazon.read and "complete" or "reading"
+            if amazon.read and not info.been_opened then
+                book.status = "complete"
+            elseif book.status == "new" and amazon.percent > 0 then
+                book.status = "reading"
+            end
         end
         -- A converted copy isn't a new book: it takes the original's place in "recent".
         if path:find("/Converted/", 1, true) then book.recent = book.last_read end
@@ -290,6 +314,25 @@ function Books.lastScan()
     return list
 end
 
+-- Describes one book of the last scan again, after its settings changed.
+function Books.describeAgain(path)
+    for i, book in ipairs(last_scan or {}) do
+        if book.path == path then
+            last_scan[i] = Books.forPath(path)
+            return
+        end
+    end
+end
+
+-- The books the library shows as read, as last scanned.
+function Books.markedRead()
+    local list = {}
+    for _, book in ipairs(last_scan or {}) do
+        if book.status == "complete" then table.insert(list, book) end
+    end
+    return list
+end
+
 -- What the library shows of each book, to tell whether a new scan changed anything.
 function Books.signature(list)
     local parts = {}
@@ -300,19 +343,38 @@ function Books.signature(list)
     return table.concat(parts, "\2")
 end
 
+-- Names as they sort: without case or accents, as search matches them, so "École" is beside "Eco"
+-- rather than after "Zola". Kept, as a sort asks for each many times.
+local sort_names = {}
+
+local function sortName(text)
+    local name = sort_names[text]
+    if not name then
+        name = Languages.fold(text)
+        sort_names[text] = name
+    end
+    return name
+end
+
+local function titleBefore(a, b)
+    local ta, tb = sortName(a.title), sortName(b.title)
+    if ta ~= tb then return ta < tb end
+    return a.title < b.title
+end
+
 -- Each sort in ascending order: oldest, A to Z.
 local SORTS = {
     recent = function(a, b)
         local ta = a.recent or math.max(a.last_read, a.added)
         local tb = b.recent or math.max(b.last_read, b.added)
         if ta ~= tb then return ta < tb end
-        return a.title > b.title
+        return titleBefore(b, a)
     end,
-    title = function(a, b) return a.title:lower() < b.title:lower() end,
+    title = titleBefore,
     author = function(a, b)
-        local aa, ab = Books.surname(a.authors):lower(), Books.surname(b.authors):lower()
+        local aa, ab = sortName(Books.surname(a.authors)), sortName(Books.surname(b.authors))
         if aa ~= ab then return aa < ab end
-        return a.title:lower() < b.title:lower()
+        return titleBefore(a, b)
     end,
     added = function(a, b) return a.added < b.added end,
 }

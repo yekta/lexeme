@@ -60,7 +60,7 @@ function NoteMarks.install(ui)
     local draw = view.drawSavedHighlight
     view.drawSavedHighlight = function(v, bb, x, y)
         local result = draw(v, bb, x, y)
-        local ok, err = pcall(NoteMarks.paint, ui, bb)
+        local ok, err = xpcall(NoteMarks.paint, debug.traceback, ui, bb)
         if not ok then require("logger").warn("Lexeme: note marks:", err) end
         return result
     end

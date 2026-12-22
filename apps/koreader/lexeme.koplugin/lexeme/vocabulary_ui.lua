@@ -270,7 +270,22 @@ end
 
 -- Dictionary entries ------------------------------------------------------------------------
 
-local found = {}
+-- What was found for the last words looked up, by the word's id, and those ids, oldest first. An empty
+-- answer isn't kept: the dictionary may only have failed.
+local FOUND_KEPT = 50
+local found, found_ids = {}, {}
+
+local function keepFound(id, results)
+    if #results == 0 or found[id] then return end
+    found[id] = results
+    table.insert(found_ids, id)
+    if #found_ids > FOUND_KEPT then found[table.remove(found_ids, 1)] = nil end
+end
+
+-- The word's results if they're kept, else nil.
+function UI.found(entry)
+    return found[entry.id]
+end
 
 local css = {}
 
@@ -292,7 +307,7 @@ local function prepared(result)
 end
 
 -- Looks the word up in its language's dictionaries (the word as read, then its headword), and
--- calls `on_found(results)`, from a cache after the first time.
+-- calls `on_found(results)`, at once while they're kept.
 function UI.lookUp(ui, entry, on_found)
     if found[entry.id] then return on_found(found[entry.id]) end
     local dictionary = ui and ui.dictionary
@@ -310,7 +325,7 @@ function UI.lookUp(ui, entry, on_found)
                     results = Definition.closestFirst(word, results)
                 end
             end
-            found[entry.id] = results
+            keepFound(entry.id, results)
             on_found(results)
         end)
     end)

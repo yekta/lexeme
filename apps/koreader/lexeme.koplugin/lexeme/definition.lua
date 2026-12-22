@@ -167,14 +167,14 @@ local function shownLength(result)
     return #body:gsub("<h4>.-</h4>", ""):gsub("<[^>]+>", ""):gsub("%s+", " "):gsub("^ $", "")
 end
 
--- 1 for the word itself or a form of it ("lull" for "lulled"), 2 for another word it leads to
--- ("flail", of which "frail" is a spelling), 3 for a phrase ("rigor mortis"), 4 for an entry with
--- nothing to show.
+-- 1 for the word itself or a form of it ("lull" for "lulled", or what lexeme/turkish.lua found), 2 for
+-- another word it leads to ("flail", of which "frail" is a spelling), 3 for a phrase ("rigor mortis"),
+-- 4 for an entry with nothing to show.
 local function closeness(word, result)
     local headword = result.word
     if not headword or headword == "" then return 2 end
     local w, h = Utf8Proc.lowercase(word), Utf8Proc.lowercase(headword)
-    if w == h or listsForm(result, w) then return 1 end
+    if w == h or result.is_stem or listsForm(result, w) then return 1 end
     if require("lexeme/forms").describe(word, headword) then return 1 end
     if h:find("%s") then return 3 end
     return 2

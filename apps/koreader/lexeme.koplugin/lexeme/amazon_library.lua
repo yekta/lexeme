@@ -24,6 +24,20 @@ local READ_STATE_READ = 2
 
 local cache = { modification = nil }
 
+-- Amazon keeps titles in decomposed Unicode.
+local function composed(text)
+    if not text:find("[\128-\255]") then return text end
+    local ok, result = pcall(utf8proc.normalize_NFC, text)
+    return ok and result or text
+end
+
+-- An Amazon file's name as the conversion names its copy: in composed Unicode, a combining accent left
+-- after a space put on the letter before it, without spaces around it.
+local function copyName(name)
+    name = name:gsub("(%w) (\204[\128-\191])", "%1%2"):gsub("(%w) (\205[\128-\175])", "%1%2")
+    return (composed(name):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
 -- A file's name without its folder, extension and the Kindle's "_<key>" suffix, and the key.
 local function stem(path)
     local name = (path:match("([^/]+)$") or path):gsub("%.[^.]+$", "")
@@ -33,7 +47,7 @@ local function stem(path)
     else
         key = nil
     end
-    return (name:gsub("^%s+", ""):gsub("%s+$", "")), key
+    return copyName(name), key
 end
 
 local function load()
@@ -143,12 +157,6 @@ function AmazonLibrary.authorsOf(credits)
     return #names > 0 and table.concat(names, ", ") or nil
 end
 
--- Amazon keeps titles in decomposed Unicode.
-local function composed(text)
-    local ok, result = pcall(utf8proc.normalize_NFC, text)
-    return ok and result or text
-end
-
 -- The library's files by lowercased title, for `convertedCopy`, and each file's { title, authors },
 -- as the library last read them.
 function AmazonLibrary.filesByTitle()
@@ -166,8 +174,7 @@ end
 local CONVERTED_TYPES = { "epub", "azw3", "azw", "mobi" }
 
 -- The copy in documents/Converted, named after the Amazon file at `location` without the Kindle's
--- "_<key>" suffix (else with its whole name), in composed Unicode and without the space Amazon
--- sometimes puts in front, as the conversion names them.
+-- "_<key>" suffix (else with its whole name).
 local function copyInConverted(home_dir, location)
     local name = type(location) == "string" and location:match("([^/]+)%.[^./]+$")
     if not name then return nil end
@@ -175,11 +182,8 @@ local function copyInConverted(home_dir, location)
     local key = name:match("_([%dA-Z]+)$")
     if key and #key >= 10 then table.insert(names, 1, name:sub(1, #name - #key - 1)) end
     for _, candidate in ipairs(names) do
-        -- A combining accent left after a space belongs to the letter before it.
-        candidate = candidate:gsub("(%w) (\204[\128-\191])", "%1%2"):gsub("(%w) (\205[\128-\175])", "%1%2")
-        candidate = composed(candidate):gsub("^%s+", ""):gsub("%s+$", "")
         for _, ext in ipairs(CONVERTED_TYPES) do
-            local path = home_dir .. "/Converted/" .. candidate .. "." .. ext
+            local path = home_dir .. "/Converted/" .. copyName(candidate) .. "." .. ext
             if lfs.attributes(path, "mode") == "file" then return path end
         end
     end

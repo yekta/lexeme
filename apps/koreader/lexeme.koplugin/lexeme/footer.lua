@@ -90,6 +90,9 @@ function Footer:paintTo(bb)
         self.clock_text = Status.clock()
         D.textCenter(bb, w / 2, D.px(42), face(), self.clock_text)
     end
+    -- After a search result is opened, a bar with the results (lexeme/search_bar.lua) does too.
+    local SearchBar = package.loaded["lexeme/search_bar"]
+    if SearchBar and SearchBar.active(self.ui) then return SearchBar.paint(bb, self.ui) end
     local text = leftText(self.ui)
     if not text then return end
     local baseline = h - D.px(22)

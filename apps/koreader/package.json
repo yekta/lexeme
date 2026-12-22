@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "lint": "luacheck lexeme.koplugin spec",
-    "spec": "lua spec/backstack_spec.lua && lua spec/held_image_spec.lua && lua spec/handle_drag_spec.lua && lua spec/lookup_spec.lua && lua spec/amazon_library_spec.lua",
+    "spec": "for spec in spec/*_spec.lua; do lua $spec || exit 1; done",
     "deploy": "sh scripts/deploy.sh"
   }
 }

@@ -253,7 +253,7 @@ function Reader.install(ui)
     -- definition was found. It's tried again once KOReader has given its spare memory back, and
     -- then the sheet says what happened.
     local raw_sdcv = ui.dictionary.rawSdcv
-    ui.dictionary.rawSdcv = function(dict, words, dict_names, fuzzy_search, sheet)
+    local function ask(dict, words, dict_names, fuzzy_search, sheet)
         local cancelled, results = raw_sdcv(dict, words, dict_names, fuzzy_search, sheet)
         local function failed()
             if not (type(sheet) == "table" and sheet.searching and not sheet.closed) then return false end
@@ -267,6 +267,20 @@ function Reader.install(ui)
         require("logger").warn("Lexeme: the dictionary couldn't be started")
         sheet.lookup_failed = true
         return false, {}
+    end
+    -- In Turkish, with a Turkish dictionary there, a word is looked up by the words it can be a form of too.
+    ui.dictionary.rawSdcv = function(dict, words, dict_names, fuzzy_search, sheet)
+        local Languages = require("lexeme/languages")
+        if #Languages.dictionaries("tr", dict_names) > 0
+            and Languages.reading(context(words[1]), ui.doc_props and ui.doc_props.language) == "tr" then
+            local cancelled, results = require("lexeme/turkish").lookUp(words[1], function(candidates)
+                return ask(dict, candidates, dict_names, false, sheet)
+            end)
+            if cancelled or results or (type(sheet) == "table" and sheet.lookup_failed) then
+                return cancelled, results or {}
+            end
+        end
+        return ask(dict, words, dict_names, fuzzy_search, sheet)
     end
     local show_highlight_menu = ui.highlight.onShowHighlightMenu
     ui.highlight.onShowHighlightMenu = function(highlight, index)

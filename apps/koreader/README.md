@@ -103,6 +103,26 @@ dictionaries sort "É" beside "é", so sdcv misses words like "école" or
 `scripts/sort_stardict.py <dictionary.ifo> <out dir>` re-sorts both files;
 copy them over the dictionary's and delete its `.oft` caches.
 
+### Turkish
+
+With a Turkish dictionary there, a word read in Turkish (its sentence's
+language, or else the book's) is looked up by the words it can be a form of:
+"gidiyordu" finds *gitmek*, "burnunu" *burun*, "Ankara'da" *Ankara*. A Turkish
+verb has some 900 forms. Listed in the `.syn`, they'd be 2.9 million lines
+that sdcv reads at every look-up in any language, so `lexeme/turkish.lua`
+takes the endings off instead, as Turkish spelling checkers do: a beginning of
+the word is a possible stem when the rest can be read as Turkish endings in
+their order, with the right vowels and consonants. Its candidates go to sdcv
+in one look-up, by their exact spelling, since sdcv lowercases "I" to "i". The
+sheet shows the word's own entry and the likeliest word it can be a form of,
+or the two likeliest. When nothing is found, KOReader's own search is next.
+
+`scripts/turkish_dictionary.py` builds the dictionary from kaikki.org's Turkish
+Wiktionary data (about 440 MB to download, 4.5 MB built): the headwords with
+their meanings in English, and in the `.syn` only what the endings can't
+reach, with spellings without capitals and circumflexes. The text is
+Wiktionary's, under CC BY-SA 4.0 and the GFDL, as the `.ifo` says.
+
 ### Kindle locations
 
 A place in a book is in the last location starting at or before it, where

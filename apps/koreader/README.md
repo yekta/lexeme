@@ -273,6 +273,10 @@ A few things Amazon's reader doesn't do:
   book's is `All books`; each export replaces the last. "All notes" are the
   books opened in KOReader and Amazon's `My Clippings.txt`, whose highlights
   get the plain highlight style KOReader's templates need.
+- **Undo** stays up for a few seconds after a highlight, note or bookmark is
+  removed, on the page, in the notebook or on the note card
+  (`lexeme/annotations.lua`). What was removed comes back with its note,
+  colour, dates and place.
 - **Brightness and warmth** follow a finger slid up or down along the left and
   right edges of the page, as on a Kobo (`lexeme/edge_light.lua`), once
   Settings > Screen and brightness turns it on (off by default). Only a slide

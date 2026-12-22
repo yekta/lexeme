@@ -12,6 +12,7 @@ local time = require("ui/time")
 local util = require("util")
 
 local Across = require("lexeme/across")
+local Annotations = require("lexeme/annotations")
 local Button = require("lexeme/button")
 local D = require("lexeme/draw")
 local Definition = require("lexeme/definition")
@@ -91,7 +92,12 @@ end
 function Selection.tappedHighlight(ui, index)
     local item = index and ui.annotation.annotations[index]
     local selected = ui.highlight.selected_text
-    if item and selected and item.pos0 == selected.pos0 and item.pos1 == selected.pos1 then return index end
+    if not selected then return end
+    if item and item.pos0 == selected.pos0 and item.pos1 == selected.pos1 then return index end
+    -- One put back before it (Undo) has moved it on.
+    for i, other in ipairs(index and ui.annotation.annotations or {}) do
+        if other.drawer and other.pos0 == selected.pos0 and other.pos1 == selected.pos1 then return i end
+    end
 end
 
 function Selection:close(refresh)
@@ -278,18 +284,18 @@ end
 
 -- Saves the selection as one highlight, joining any it overlaps; returns its index.
 local function saveSelection(ui)
+    -- One just removed, put back now, could end up under the new one.
+    Annotations.forgetUndo()
     absorbOverlapping(ui)
     return ui.highlight:saveHighlight()
 end
 
 function Selection:highlight()
     local index = Selection.tappedHighlight(self.ui, self.highlight_index)
-    if index then
-        self.ui.highlight:deleteHighlight(index)
-    else
-        saveSelection(self.ui)
-    end
+    local item = index and self.ui.annotation.annotations[index]
+    if not item then saveSelection(self.ui) end
     self:close()
+    if item then Annotations.remove(self.ui, item, Annotations.removedMessage(item)) end
 end
 
 -- A new highlight made only for the note goes again if the note is left empty; one that took in

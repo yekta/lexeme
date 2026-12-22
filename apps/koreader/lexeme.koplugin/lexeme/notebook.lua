@@ -1,6 +1,7 @@
 -- The notebook: the book's highlights, notes and bookmarks, grouped by chapter.
 local UIManager = require("ui/uimanager")
 
+local Annotations = require("lexeme/annotations")
 local D = require("lexeme/draw")
 local Menu = require("lexeme/menu")
 local Scrollbar = require("lexeme/scrollbar")
@@ -37,9 +38,9 @@ end
 
 function Notebook:items()
     local items = {}
-    for index, item in ipairs(self.ui.annotation.annotations or {}) do
+    for _, item in ipairs(self.ui.annotation.annotations or {}) do
         if self.filter == "all" or kind(item) == self.filter then
-            table.insert(items, { index = index, item = item })
+            table.insert(items, { item = item })
         end
     end
     return items
@@ -192,13 +193,13 @@ function Notebook:openItemMenu(entry, right, top)
             text = entry.item.note and "Edit note" or "Add note",
             callback = function()
                 self:close()
-                require("lexeme/note_editor").show(self.ui, entry.index, false)
+                require("lexeme/note_editor").show(self.ui, Annotations.indexOf(self.ui, entry.item), false)
             end,
         },
         {
             text = "Delete",
             callback = function()
-                self.ui.bookmark:removeItemByIndex(entry.index)
+                Annotations.remove(self.ui, entry.item, Annotations.removedMessage(entry.item))
                 self:refresh()
             end,
         },

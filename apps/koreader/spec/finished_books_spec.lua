@@ -15,6 +15,8 @@ Kindle.stub("lexeme/api", { token = function() return settings.lexeme_token end 
 -- language }, the days as "2026-01-31".
 -- `changes` counts the times they changed, `visits` the page visits as KOReader numbers them.
 local statistics, asked, changes, visits = {}, 0, 0, 0
+-- The keys of the finishes the reader said were read in print; nil while there's no table of them.
+local in_print
 local function noon(day)
     local y, m, d = day:match("(%d+)-(%d+)-(%d+)")
     return os.time{ year = y, month = m, day = d, hour = 12 }
@@ -54,6 +56,10 @@ end
 Kindle.stub("lua-ljsqlite3/init", { open = function()
     return { close = function() end, exec = function(_, sql)
         if sql:find("lexeme_amazon", 1, true) then error("no such table") end
+        if sql:find("lexeme_print_book", 1, true) then
+            if not in_print then error("no such table") end
+            return { in_print }
+        end
         if sql:find("^SELECT id, title, authors") then
             return { column(function(i) return i end), column(function(_, b) return b[1] end),
                 column(function(_, b) return b[2] end), column(function(_, b) return b[5] end) }
@@ -281,6 +287,37 @@ require("ui/widget/booklist").resetBookInfoCache("/books/olga.epub")
 Books.scan()
 Streak.forget()
 check("marked unread, the book isn't finished by its other copy", finishedList(), 0)
+
+-- Only books read on a Kindle count. Amazon's list has printed ones too, under their ISBN.
+local function printed(title, day, key)
+    return { key = key or "kindle:123456789X", title = title, authors = "Ann Example", finished_at = noon(day) }
+end
+start()
+imported = { printed("Alpha", "2026-03-20"), printed("Beta", "2026-03-20", "kindle:B00EXAMPLE") }
+read({ { "Alpha", "Ann Example", 0 }, { "Beta", "Ann Example", 0 } })
+check("a book read in print doesn't count", dayOf("Alpha"), "not there")
+check("one on the Kindle does, read here or not", dayOf("Beta"), "no day")
+read({ { "Alpha", "Ann Example", HOUR, { ["2026-03-19"] = HOUR } } })
+imported = { printed("Alpha", "2026-03-20") }
+Streak.forget()
+check("the printed edition's mark is the Kindle copy's, once that was read", dayOf("Alpha"), "2026-03-20")
+imported = { printed("Untitled book", "2026-03-20", "kindle:B00EXAMPLE") }
+imported[1].authors = nil
+read({ { "Untitled book", nil, 0 } })
+check("nor does a mark on a book with no title and no reading", finishedList(), 0)
+start({ "/books/a.epub", "Alpha", markedOn("2026-03-20") })
+imported = { printed("Alpha", "2026-03-20") }
+read({ { "Alpha", "Ann Example", 0 } })
+check("a book on this Kindle marked read counts, with no reading of it", dayOf("Alpha"), "no day")
+
+start()
+imported = { printed("Alpha", "2026-03-20", "kindle:B00EXAMPLE"), printed("Beta", "2026-03-20", "kindle:B00EXAMPL2") }
+in_print = { "kindle:B00EXAMPLE" }
+read({ { "Alpha", "Ann Example", 300, { ["2026-03-20"] = 300 } },
+    { "Beta", "Ann Example", 300, { ["2026-03-20"] = 300 } } })
+check("a finish the reader said was in print never counts", dayOf("Alpha") .. ", " .. dayOf("Beta"),
+    "unfinished, 2026-03-20")
+in_print = nil
 
 -- One title in two languages: told apart by the edition, or by the language kept with each.
 start()

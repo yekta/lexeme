@@ -479,6 +479,26 @@ local function later(a, b)
     return a or b
 end
 
+-- What the queries below last gave, by what each is for: asked again only for other books or days, so
+-- that starting another book doesn't look through the finished ones' reading once more.
+local kept_columns = {}
+
+local function keptColumns(purpose, sql)
+    local kept = kept_columns[purpose]
+    if not (kept and kept.sql == sql) then
+        kept = { sql = sql, columns = columnsOf(sql) }
+        kept_columns[purpose] = kept
+    end
+    return kept.columns
+end
+
+-- The keys of the finishes the reader said were read in print (lexeme/finishes).
+local function printBooks()
+    local columns, print_books = keptColumns("print", "SELECT md5 FROM lexeme_print_book;"), {}
+    for i = 1, columns and #columns[1] or 0 do print_books[columns[1][i]] = true end
+    return print_books
+end
+
 --[[
 The finished books, each once, as { title, authors, here, amazon, keys, also }: those marked read here
 (`here`: when) and those the imported history finished (`amazon`: when), each nil when unknown. One
@@ -505,6 +525,7 @@ local function finishedBooks()
             book.marked = true
             table.insert(book.keys, key)
         end
+        return book
     end
     local here, keys = finishedInKOReader(), {}
     for key in pairs(here) do table.insert(keys, key) end
@@ -514,8 +535,12 @@ local function finishedBooks()
         add(key, book.title, book.authors, book.at, "here", book.amazon_id and "kindle:" .. book.amazon_id,
             book.language)
     end
+    local print_books = printBooks()
     for _, book in ipairs(importedBooks()) do
-        if book.finished_at then add(book.key, book.title, book.authors, book.finished_at, "amazon") end
+        if book.finished_at and not print_books[book.key] then
+            local one = add(book.key, book.title, book.authors, book.finished_at, "amazon")
+            one.on_kindle = one.on_kindle or not Finishes.isPrinted(book.key)
+        end
     end
     local unread = {}
     for _, book in pairs(require("lexeme/read_mark").unread()) do
@@ -542,19 +567,6 @@ local function statisticsBooks(stamp)
     end
     kept_titles = stamp and { stamp = stamp, books = books } or nil
     return books
-end
-
--- What the queries below last gave, by what each is for: asked again only for other books or days, so
--- that starting another book doesn't look through the finished ones' reading once more.
-local kept_columns = {}
-
-local function keptColumns(purpose, sql)
-    local kept = kept_columns[purpose]
-    if not (kept and kept.sql == sql) then
-        kept = { sql = sql, columns = columnsOf(sql) }
-        kept_columns[purpose] = kept
-    end
-    return kept.columns
 end
 
 -- The reading of the books `ids` in the statistics, by id, as { [day] = seconds } (days as Finishes has them).
@@ -590,8 +602,8 @@ end
 
 --[[
 Gives each finished book the day it was finished, `at` (lexeme/finishes), and makes a finish listed under a
-book not read then one with that of the book it belongs to. Returns whether a mark of the last day still
-waits for its reading: KOReader writes that as the book closes.
+book not read then one with that of the book it belongs to. Takes out those read in print. Returns whether a
+mark of the last day still waits for its reading: KOReader writes that as the book closes.
 ]]
 local function dateFinishes(books)
     local book_of, finished_ids = {}, {}
@@ -656,7 +668,11 @@ local function dateFinishes(books)
         end
     end
     for i = #books, 1, -1 do
-        if books[i].gone then table.remove(books, i) end
+        local book = books[i]
+        -- Read in print, as far as anyone can tell.
+        if book.finished and not book.marked and (not book.on_kindle or Titles.isUntitled(book.title))
+            and next(readingIn(book)) == nil then book.gone = true end
+        if book.gone then table.remove(books, i) end
     end
     return waits
 end
@@ -706,6 +722,7 @@ local function booksHere()
         local book = add(finished.title, finished.authors, true, finished.language)
         book.finished = true
         book.marked = book.marked or finished.marked
+        book.on_kindle = book.on_kindle or finished.on_kindle
         book.here, book.amazon = later(book.here, finished.here), later(book.amazon, finished.amazon)
         for _, key in ipairs(finished.keys) do by_key[key] = book end
         -- What was read under its other names is the same book's.

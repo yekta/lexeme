@@ -6,7 +6,13 @@ A book is often marked read long after it was read, so the mark alone doesn't sa
   Amazon's days are in another time zone);
 - else the last day it was read before the mark, once it was read for STARTED_SECONDS or more by then: less
   is a look inside. A book marked with no date counts on the last day it was read the same way;
-- else no day is known, as for one read on paper: it's finished, in no year.
+- else no day is known: it's finished, in no year.
+
+Only books read on a Kindle count. Amazon's list also has books read in print and marked by hand: a mark
+on a printed edition (Finishes.isPrinted), or on one without a title, counts only with reading of that book
+here. Of some marks only the reader knows they were print: those are in lexeme_print_book (md5 TEXT PRIMARY
+KEY) in KOReader's statistics, by the book's key there, and never count. (Not in the imported history's
+own table, which every import writes again.) The table is there only once there is such a mark.
 
 One finish can stand under two names: a book is read in one copy while Amazon's list has another as
 finished, one never read then. It's the same finish (Finishes.same) when nothing else fits it. Never one
@@ -53,6 +59,11 @@ function Finishes.lastDay(reading, limit)
         end
     end
     return total >= Finishes.STARTED_SECONDS and last or nil
+end
+
+-- Whether a key in the imported history is a printed edition's: Amazon numbers those by their ISBN-10.
+function Finishes.isPrinted(key)
+    return key:find("^kindle:%d%d%d%d%d%d%d%d%d[%dX]$") ~= nil
 end
 
 -- When a book marked at the times `amazon` and `here` (either may be nil) was finished, nil when nothing

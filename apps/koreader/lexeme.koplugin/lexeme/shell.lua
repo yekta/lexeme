@@ -581,7 +581,8 @@ function Shell:paintList(area, ox, oy, w, first)
         self:paintCover(area, ox, oy, book, cx, cy, cw, ch, false)
         local tx = ox + D.s(225)
         local baseline = top + D.s(75)
-        for _, line in ipairs(D.wrap(title_face, book.title, w - D.s(225 + 130), 2)) do
+        -- Up to the ⋮, less a gap.
+        for _, line in ipairs(D.wrap(title_face, book.title, w - D.s(225 + 177 + 24), 2)) do
             D.text(area, tx - ox, baseline - oy, title_face, line)
             baseline = baseline + D.s(40)
         end

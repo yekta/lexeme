@@ -11,8 +11,41 @@ Kindle.stub("luasettings", { open = function()
     return { readSetting = function() return account_goal and { daily_minutes = account_goal } end }
 end })
 Kindle.stub("lexeme/api", { token = function() return settings.lexeme_token end })
--- KOReader's statistics: the books it knows, as { title, authors, seconds read }.
-local statistics = {}
+-- KOReader's statistics: the books it knows, as { title, authors, seconds read, { [day] = seconds } }, the
+-- days as "2026-01-31".
+-- `changes` counts the times they changed, `visits` the page visits as KOReader numbers them.
+local statistics, asked, changes, visits = {}, 0, 0, 0
+local function noon(day)
+    local y, m, d = day:match("(%d+)-(%d+)-(%d+)")
+    return os.time{ year = y, month = m, day = d, hour = 12 }
+end
+-- The books `ids` by day, as streak.lua asks for them.
+local function byDay(ids)
+    local rows = { {}, {}, {} }
+    for id in ids:gmatch("%d+") do
+        for day, seconds in pairs(statistics[tonumber(id)][4] or {}) do
+            table.insert(rows[1], tonumber(id))
+            table.insert(rows[2], math.floor(noon(day) / 86400))
+            table.insert(rows[3], seconds)
+        end
+    end
+    return rows
+end
+-- The books read in the spans of time `sql` asks for.
+local function openedIn(sql)
+    local ids = {}
+    for id, book in ipairs(statistics) do
+        for day in pairs(book[4] or {}) do
+            for first, last in sql:gmatch("BETWEEN (%d+) AND (%d+)") do
+                if noon(day) >= tonumber(first) and noon(day) <= tonumber(last) then ids[id] = true end
+            end
+        end
+    end
+    local list = {}
+    for id in pairs(ids) do table.insert(list, id) end
+    table.sort(list)
+    return { list }
+end
 local function column(f)
     local values = {}
     for i, book in ipairs(statistics) do values[i] = f(i, book) end
@@ -26,8 +59,15 @@ Kindle.stub("lua-ljsqlite3/init", { open = function()
                 column(function(_, b) return b[2] end) }
         elseif sql:find("^SELECT id_book, total") then
             return { column(function(i) return i end), column(function(_, b) return b[3] end) }
+        elseif sql:find("strftime", 1, true) then
+            asked = asked + 1
+            return byDay(sql:match("id_book IN %((.-)%)"))
+        elseif sql:find("DISTINCT id_book", 1, true) then
+            return openedIn(sql)
         elseif sql:find("FROM book;", 1, true) then
-            return { { #statistics }, { #statistics } }
+            return { { #statistics }, { changes } }
+        elseif sql:find("max(rowid), 0) FROM page_stat_data", 1, true) and sql:find("^SELECT coalesce") then
+            return { { visits } }
         elseif sql:find("^SELECT date") then
             return nil
         end
@@ -65,6 +105,27 @@ local function start(...)
     Streak.forget()
 end
 
+-- The books KOReader's statistics have, and Home counting from them.
+local function written()
+    changes = changes + 1
+    Kindle.files["/settings/statistics.sqlite3"] = { mode = "file", modification = changes, size = 1 }
+end
+local function read(books)
+    statistics = books
+    written()
+    Streak.forget()
+end
+local function dayOf(title)
+    for _, book in ipairs(Streak.localBooks()) do
+        if book.title == title then
+            if not book.finished then return "unfinished" end
+            return book.finished_at and os.date("%Y-%m-%d", book.finished_at) or "no day"
+        end
+    end
+    return "not there"
+end
+local HOUR = 3600
+
 -- Counting -------------------------------------------------------------------------------
 start(
     { "/books/a.epub", "Alpha", { percent_finished = 0.9, summary = { status = "complete", modified = "2024-05-01" } },
@@ -74,6 +135,8 @@ start(
     { "/books/d.epub", "Delta", { percent_finished = 1, summary = { status = "reading" } }, LONG_AGO },
     { "/books/e.epub", "Epsilon", { percent_finished = 1 } },
     { "/books/f.epub", "Zeta" })
+read({ { "Alpha", "Ann Example", HOUR, { ["2024-04-30"] = HOUR } },
+    { "Beta", "Ann Example", HOUR, { [YEAR .. "-01-02"] = HOUR } } })
 check("books marked read outside the history count, the last page alone doesn't", finished(), "3 (1 this year)")
 local dated = {}
 for _, book in ipairs(Streak.localBooks()) do
@@ -97,6 +160,7 @@ imported = { { key = "x", title = "Beta", authors = "Ann Example", finished_at =
     { key = "y", title = "Omega", finished_at = LONG_AGO } }
 Books.scan()
 Streak.forget()
+read({ { "Beta", "Ann Example", HOUR, { ["2024-05-01"] = HOUR, [TODAY] = HOUR } } })
 check("a book in several places counts once, at Amazon's date", finished(), "3 (1 this year)")
 
 start({ "/books/a.epub", "Alpha" })
@@ -109,9 +173,7 @@ check("one the Kindle's own reader has as read counts, as the Library shows it",
 start({ "/books/a.epub", "Alpha (Classics - Example", { percent_finished = 0.9,
     summary = { status = "complete", modified = "2024-05-01" } }, LONG_AGO })
 imported = { { key = "x", title = "Alpha: On Beginnings", authors = "Ann Example", finished_at = LONG_AGO } }
-Kindle.files["/settings/statistics.sqlite3"] = { mode = "file", modification = 1, size = 1 }
-statistics = { { "Alpha", "Ann Example", 60 }, { "Beta", "Ann Example", 30 }, { "Alpha: On Beginnings", nil, 5 } }
-Streak.forget()
+read({ { "Alpha", "Ann Example", 60 }, { "Beta", "Ann Example", 30 }, { "Alpha: On Beginnings", nil, 5 } })
 local function finishedList()
     local n = 0
     for _, book in ipairs(Streak.localBooks()) do if book.finished then n = n + 1 end end
@@ -123,7 +185,7 @@ local alpha = Streak.localBooks()[1]
 check("with the time read under each", alpha.title .. " " .. alpha.seconds, "Alpha 65")
 statistics = { { "Alpha", "Ann Example", 60 }, { "Beta", "Ann Example", 30 },
     { "Alpha: On Beginnings", "Ann Example", 5 }, { "Gamma", "Bo Example", 7 } }
-Kindle.files["/settings/statistics.sqlite3"] = { mode = "file", modification = 2, size = 2 }
+written()
 check("a book read since is there", #Streak.localBooks(), 3)
 statistics = {}
 
@@ -136,18 +198,119 @@ start({ "/books/copy1.epub", "Alpha (Classics)", { lexeme_amazon_import = { cde_
 imported = { { key = "kindle:B000000001", title = "Alpha: On Beginnings", finished_at = os.time() },
     { key = "kindle:B000000002", title = "Beta: On Seconds", finished_at = os.time() },
     { key = "kindle:B000000003", title = "Gamma: On Thirds", finished_at = os.time() } }
-Kindle.files["/settings/statistics.sqlite3"] = { mode = "file", modification = 3, size = 3 }
-statistics = { { "Alpha (Classics)", "Ann Example", 60 }, { "Alpha: On Beginnings", "Ann Example", 5 },
-    { "Delta", "Ann Example", 7 } }
 Books.scan()
-Streak.forget()
-check("a converted copy and its Amazon book are one by the id, at Amazon's date", finished(), "4 (3 this year)")
+read({ { "Alpha (Classics)", "Ann Example", 60, { [TODAY] = 60 } }, { "Alpha: On Beginnings", "Ann Example", 5 },
+    { "Delta", "Ann Example", 7 }, { "Beta: On Seconds", nil, 9, { [TODAY] = 9 } } })
+check("a converted copy and its Amazon book are one by the id, at Amazon's date", finished(), "4 (2 this year)")
 check("as Finished Books lists them", finishedList(), 4)
 local times = {}
 for _, book in ipairs(Streak.localBooks()) do table.insert(times, book.title .. " " .. (book.seconds or 0)) end
 table.sort(times)
 check("with the time read under both names in one", table.concat(times, ", "),
-    "Alpha (Classics) 65, Beta (Classics) 0, Delta 7, Gamma (Classics) 0, Gamma: On Thirds 0")
+    "Alpha (Classics) 65, Beta (Classics) 9, Delta 7, Gamma (Classics) 0, Gamma: On Thirds 0")
+statistics = {}
+
+-- The day a book was finished --------------------------------------------------------------
+local function markedOn(day) return { summary = { status = "complete", modified = day } } end
+start(
+    { "/books/a.epub", "Alpha", markedOn("2026-03-20") }, { "/books/b.epub", "Beta", markedOn("2026-03-20") },
+    { "/books/c.epub", "Gamma", markedOn("2026-03-20") }, { "/books/d.epub", "Delta", markedOn("2026-03-20") },
+    { "/books/e.epub", "Epsilon", markedOn("2026-03-20") }, { "/books/f.epub", "Zeta", markedOn("2026-03-20") },
+    { "/books/g.epub", "Eta", { summary = { status = "complete" } } })
+read({
+    { "Alpha", "Ann Example", HOUR, { ["2026-03-06"] = HOUR } },
+    { "Beta", "Ann Example", HOUR, { ["2019-05-04"] = HOUR, ["2019-05-06"] = 200, ["2026-08-01"] = HOUR } },
+    { "Gamma", "Ann Example", HOUR, { ["2019-05-04"] = 200 } },
+    { "Delta", "Ann Example", HOUR, { ["2026-03-21"] = 200 } },
+    { "Epsilon", "Ann Example", HOUR, { ["2026-05-01"] = HOUR } },
+    { "Eta", "Ann Example", HOUR, { ["2021-02-01"] = HOUR, ["2021-02-03"] = HOUR } } })
+check("a book read in the two weeks before its mark is finished on the mark's day", dayOf("Alpha"), "2026-03-20")
+check("one read long before it, on the last day it was read then", dayOf("Beta"), "2019-05-06")
+check("a look inside long before doesn't say when", dayOf("Gamma"), "no day")
+check("nor does reading begun after the mark", dayOf("Epsilon"), "no day")
+check("the day after is the same day in another time zone", dayOf("Delta"), "2026-03-20")
+check("one never read here has no day", dayOf("Zeta"), "no day")
+check("one marked with no day has the last it was read", dayOf("Eta"), "2021-02-03")
+check("all of them count", (finished():match("^%d+")), "7")
+check("About this book says the same", os.date("%Y-%m-%d", Streak.finishedAt({ "no key", "/books/b.epub" })),
+    "2019-05-06")
+check("and none where there's none", Streak.finishedAt({ "/books/f.epub" }) == nil)
+local before = asked
+table.insert(statistics, { "Theta", "Ann Example", HOUR, { [TODAY] = HOUR } })
+written()
+check("a book begun since is there", dayOf("Theta"), "unfinished")
+check("and the finished ones' reading isn't looked through again", asked, before)
+
+-- A mark made as the book closes, before KOReader has written its reading.
+start({ "/books/a.epub", "Alpha", markedOn(TODAY) })
+read({ { "Alpha", "Ann Example", 0 } })
+check("a book just marked has no day yet", finished(), "1 (0 this year)")
+statistics[1][4] = { [TODAY] = HOUR }
+visits = 5
+written()
+check("and today once its reading is written", finished(), "1 (1 this year)")
+visits = 0
+
+-- One finish under two names ----------------------------------------------------------------
+local function listedAs(...)
+    imported = {}
+    for i, book in ipairs({ ... }) do
+        imported[i] = { key = "kindle:" .. i, title = book[1], authors = book[2], finished_at = noon(book[3]) }
+    end
+end
+start({ "/books/olga.epub", "Olga au pays des lunes (French Edition)", markedOn("2026-06-05"), nil, "Bo Example" })
+listedAs({ "Olga Aylar Ülkesinde (Turkish Edition)", nil, "2026-06-05" })
+local olga = { "Olga au pays des lunes (French Edition)", "Bo Example", HOUR,
+    { ["2026-06-01"] = HOUR, ["2026-06-05"] = HOUR, ["2026-07-01"] = 200 } }
+read({ olga, { "Olga Aylar Ülkesinde (Turkish Edition)", nil, 0 } })
+check("two languages' editions finished on one day, one of them read, are one finish", finishedList(), 1)
+check("of the one read", dayOf("Olga au pays des lunes (French Edition)"), "2026-06-05")
+check("the other goes, as nothing else is known of it", dayOf("Olga Aylar Ülkesinde (Turkish Edition)"), "not there")
+listedAs({ "Olga Aylar Ülkesinde (Turkish Edition)", nil, "2026-06-08" })
+Streak.forget()
+check("on another day they are two", finishedList(), 2)
+listedAs({ "Marta Aylar Ülkesinde (Turkish Edition)", nil, "2026-06-05" })
+Streak.forget()
+check("so are other names, the author unknown", finishedList(), 2)
+listedAs({ "Marta Aylar Ülkesinde (Turkish Edition)", "Example, Bo", "2026-06-05" })
+Streak.forget()
+check("one author's are one", finishedList(), 1)
+listedAs({ "Olga Aylar Ülkesinde (Turkish Edition)", "Cy Sample", "2026-06-05" })
+Streak.forget()
+check("two authors' are two", finishedList(), 2)
+listedAs({ "Olga et le lac des cygnes (French Edition)", "Bo Example", "2026-06-05" })
+Streak.forget()
+check("so are two books in one language by one author, the second one marked with the first", finishedList(), 2)
+listedAs({ "Olga Aylar Ülkesinde (Turkish Edition)", nil, "2026-06-05" })
+settings.lexeme_marked_unread = { ["/books/olga.epub"] = { title = olga[1], authors = olga[2] } }
+Kindle.sidecars["/books/olga.epub"].summary.status = "reading"
+Kindle.writeSidecar("/books/olga.epub", Kindle.sidecars["/books/olga.epub"])
+require("ui/widget/booklist").resetBookInfoCache("/books/olga.epub")
+Books.scan()
+Streak.forget()
+check("marked unread, the book isn't finished by its other edition", finishedList(), 0)
+
+-- An edition read years ago keeps its reading, but the finish is the one read now.
+start({ "/books/olga1.epub", "[Olga-1] Olga à l'école des lunes", { summary = { status = "complete" } }, nil,
+    "Example,Bo" })
+listedAs({ "Olga and the Moon - Library Edition", nil, "2026-09-09" })
+read({ { "Olga and the Moon", "Bo Example", HOUR, { ["2018-02-09"] = HOUR } },
+    { "[Olga-1] Olga à l'école des lunes (Example,Bo)", nil, HOUR, { ["2026-09-09"] = HOUR } } })
+check("one finish, this one's", dayOf("[Olga-1] Olga à l'école des lunes (Example,Bo)"), "2026-09-09")
+check("the edition read before isn't", dayOf("Olga and the Moon"), "unfinished")
+
+start()
+listedAs({ "Harbours: A Guide for Sailors", nil, "2026-01-31" },
+    { "1950 By Example Ann Sample Cy", nil, "2026-02-10" },
+    { "Lights: Part One", nil, "2026-03-10" })
+read({ { "Harbours: A Primer (2008) (Ann Example)", nil, HOUR, { ["2026-02-01"] = HOUR } },
+    { "1950", "Example, Ann", HOUR, { ["2026-02-10"] = HOUR } },
+    { "Lights: Part Two", nil, HOUR, { ["2026-03-10"] = HOUR } } })
+check("a listed title with another subtitle is the book read that day",
+    dayOf("Harbours: A Primer (2008) (Ann Example)"), "2026-01-31")
+check("so is one with the author after it", dayOf("1950"), "2026-02-10")
+check("two volumes are two books", dayOf("Lights: Part Two") .. ", " .. dayOf("Lights: Part One"),
+    "unfinished, no day")
 statistics = {}
 
 -- Marking --------------------------------------------------------------------------------
@@ -157,7 +320,7 @@ check("nothing finished yet", finished(), "0 (0 this year)")
 ReadMark.set(listed("/books/new.epub"), true)
 check("marked read, it's read at once", listed("/books/new.epub").status, "complete")
 check("on the day it was marked", Kindle.sidecars["/books/new.epub"].summary.modified, TODAY)
-check("and counted at once", finished(), "1 (1 this year)")
+check("and counted at once, in no year as it wasn't read here", finished(), "1 (0 this year)")
 ReadMark.set(listed("/books/new.epub"), false)
 check("marked unread, it's new again", listed("/books/new.epub").status, "new")
 check("and counts no more", finished(), "0 (0 this year)")

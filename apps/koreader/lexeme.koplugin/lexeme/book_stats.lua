@@ -8,6 +8,7 @@ local DocSettings = require("docsettings")
 local ReadHistory = require("readhistory")
 local lfs = require("libs/libkoreader-lfs")
 
+local Finishes = require("lexeme/finishes")
 local Locations = require("lexeme/locations")
 local Reading = require("lexeme/reading")
 local Streak = require("lexeme/streak")
@@ -16,7 +17,7 @@ local Sync = require("lexeme/sync")
 local BookStats = {}
 
 -- A book counts as started once this much of it has been read.
-BookStats.STARTED_SECONDS = 15 * 60
+BookStats.STARTED_SECONDS = Finishes.STARTED_SECONDS
 -- Less reading than this is too little to tell a speed from.
 local MIN_SPEED_SECONDS = 5 * 60
 -- Imported Amazon sessions time the same reading a third to a half slower than KOReader does page by page, so
@@ -169,13 +170,12 @@ local function speedIn(sessions, known, pages)
         own.placed_seconds >= OWN_SPEED_SECONDS and own_pages or all_pages
 end
 
--- When Home's Finished Books says it was: Amazon's date before the day it was marked read here, or in
--- Lexeme the other way round.
-local function finishedAt(summary, amazon_finished_at)
+-- When Home's Finished Books says it was; in Lexeme, the day it was marked read here.
+local function finishedAt(path, settings, summary, amazon_finished_at)
     local y, m, d = tostring(summary.modified or ""):match("^(%d+)-(%d+)-(%d+)")
     local marked_at = summary.status == "complete" and y and os.time{ year = y, month = m, day = d, hour = 12 } or nil
-    if marked_at and (not amazon_finished_at or Sync.isConnected()) then return marked_at end
-    return amazon_finished_at
+    if Sync.isConnected() then return marked_at or amazon_finished_at end
+    return Streak.finishedAt({ Reading.bookKey(path, settings), path })
 end
 
 local function annotationCounts(settings)
@@ -227,7 +227,7 @@ function BookStats.of(book, ui)
         highlights = 0,
         notes = 0,
     }
-    if status == "complete" then stats.finished_at = finishedAt(summary, visits.finished_at) end
+    if status == "complete" then stats.finished_at = finishedAt(path, settings, summary, visits.finished_at) end
     if settings then stats.highlights, stats.notes = annotationCounts(settings) end
     stats.location, stats.locations, stats.location_exact = locationNow(ui, path, stats.locations, stats.percent)
 

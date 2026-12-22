@@ -136,6 +136,7 @@ stub("apps/filemanager/filemanagerbookinfo", { extendProps = function(props) ret
 stub("device", { screen = { getWidth = function() return 1236 end, getHeight = function() return 1648 end } })
 stub("util", { partialMD5 = function(path) return "md5 of " .. path end })
 stub("ffi/util", {})
+stub("datastorage", { getSettingsDir = function() return "/settings" end })
 
 -- The titles, authors and languages coverbrowser has, by path.
 Kindle.meta = {}
@@ -175,7 +176,7 @@ end
 
 -- KOReader's utf8proc for the letters the specs use.
 local UPPER = { ["É"] = "é", ["È"] = "è", ["Ç"] = "ç", ["Ö"] = "ö", ["Ü"] = "ü", ["Ş"] = "ş", ["Ğ"] = "ğ",
-    ["İ"] = "i\204\135", ["Œ"] = "œ", ["À"] = "à" }
+    ["İ"] = "i\204\135", ["Œ"] = "œ", ["À"] = "à", ["Č"] = "č" }
 local COMPOSED = { ["e\204\129"] = "é", ["E\204\129"] = "É", ["u\204\136"] = "ü", ["c\204\167"] = "ç" }
 stub("ffi/utf8proc", {
     lowercase = function(text)

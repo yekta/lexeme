@@ -7,7 +7,6 @@ local check, settings = Kindle.check, Kindle.settings
 -- Books finished in the imported Amazon history, and the days read on this Kindle.
 local imported, account_goal = {}, nil
 Kindle.stub("lexeme/amazon_history", { books = function() return imported end })
-Kindle.stub("datastorage", { getSettingsDir = function() return "/settings" end })
 Kindle.stub("luasettings", { open = function()
     return { readSetting = function() return account_goal and { daily_minutes = account_goal } end }
 end })

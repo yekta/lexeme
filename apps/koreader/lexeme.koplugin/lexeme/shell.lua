@@ -70,20 +70,42 @@ end
 
 -- The Library's page, kept as the Kindle's library keeps its place: back from a book, from another tab
 -- or after a restart, the Library shows the page it was left on. Only the whole library's place is kept
--- (as sorted, with any kind filter), not a search's results or a status chip's.
+-- in the settings (as sorted, with any kind filter). The status and language filters, and the place in the
+-- list they leave, last while KOReader is open: every book closed makes a new Home.
 local LIBRARY_PAGE = "lexeme_library_page"
+local narrowed = { status = {}, language = {}, page = 1 }
 
 function Shell:init()
     View.init(self)
     self.tab = G_reader_settings:readSetting("lexeme_tab") or "home"
-    self.page = self.tab == "library" and G_reader_settings:readSetting(LIBRARY_PAGE) or 1
-    self.filters = { status = {}, kind = savedKinds(), language = {} }
+    self.filters = { status = narrowed.status, kind = savedKinds(), language = narrowed.language }
+    self.page = self.tab == "library" and self:keptPage() or 1
     self.sort = G_reader_settings:readSetting("lexeme_library_sort") or "recent"
     self.descending = G_reader_settings:nilOrTrue("lexeme_library_descending")
     self.layout = G_reader_settings:readSetting("lexeme_library_layout") or "grid"
     -- Back from a book, the library shows as it was, and is scanned again once Home is up.
     self:reload(Books.scanned())
     if self.tab == "lexeme" then UIManager:nextTick(function() self:refreshDecks() end) end
+end
+
+-- Whether a status or language filter is on.
+function Shell:isNarrowed()
+    return next(self.filters.status) ~= nil or next(self.filters.language) ~= nil
+end
+
+-- The page the Library was left on, in the whole library or in the list the filters leave.
+function Shell:keptPage()
+    return self:isNarrowed() and narrowed.page or G_reader_settings:readSetting(LIBRARY_PAGE) or 1
+end
+
+-- A search's results (lexeme/search.lua) aren't the library: they leave its place alone.
+function Shell:keepPage()
+    if self.search_results then return end
+    if self:isNarrowed() then
+        narrowed.page = self.page
+    else
+        G_reader_settings:saveSetting(LIBRARY_PAGE, self.page)
+    end
 end
 
 -- The Lexeme tab: studying the decks, while connected to Lexeme and unless turned off in Settings.
@@ -115,6 +137,8 @@ end
 -- `quick`: back from a book, show the last scan at once and scan again once Home is up.
 -- quick: the last scan, scanned again shortly. scanned: a scan just done.
 function Shell:reload(quick, scanned)
+    -- A scan under way would end with the books as they were before what changed.
+    self:cancelRescan()
     self.carousel_first, self.carousel_h = {}, {}
     self.storage_warning = require("lexeme/storage").warning()
     if scanned then
@@ -124,7 +148,6 @@ function Shell:reload(quick, scanned)
     end
     self:query()
     if quick then
-        self:cancelRescan()
         self.rescan = function()
             local step = Books.scanInSteps()
             self.rescan_step = function()
@@ -144,6 +167,7 @@ function Shell:reload(quick, scanned)
         return
     end
     Books.extractMissing(self.all, function()
+        self:cancelRescan()
         self.all = Books.scan()
         self:query()
         self:refresh()
@@ -184,6 +208,7 @@ function Shell:setSort(sort, descending)
     self.sort, self.descending = sort, descending
     G_reader_settings:saveSetting("lexeme_library_sort", sort)
     G_reader_settings:saveSetting("lexeme_library_descending", descending)
+    G_reader_settings:saveSetting(LIBRARY_PAGE, 1)
     self.page = 1
     self:query()
     self:refresh()
@@ -193,21 +218,24 @@ function Shell:toggleFilter(group, key)
     local set = self.filters[group]
     set[key] = not set[key] or nil
     if group == "kind" then saveKinds(set) end
-    self.page = 1
+    -- The last status or language filter taken off, the whole library is back where it was left.
+    self.page = group ~= "kind" and not self:isNarrowed() and self:keptPage() or 1
     self:query()
     self:refresh()
 end
 
 function Shell:clearFilters()
-    self.filters = { status = {}, kind = {}, language = {} }
+    local had_kinds = next(self.filters.kind) ~= nil
+    narrowed = { status = {}, language = {}, page = 1 }
+    self.filters = { status = narrowed.status, kind = {}, language = narrowed.language }
     saveKinds(self.filters.kind)
-    self.page = 1
+    self.page = had_kinds and 1 or self:keptPage()
     self:query()
     self:refresh()
 end
 
 function Shell:hasFilters()
-    return next(self.filters.status) ~= nil or next(self.filters.kind) ~= nil or next(self.filters.language) ~= nil
+    return self:isNarrowed() or next(self.filters.kind) ~= nil
 end
 
 function Shell:toggleRead(book)
@@ -237,7 +265,7 @@ function Shell:setTab(tab)
     local again = tab == self:currentTab()
     self.tab = tab
     G_reader_settings:saveSetting("lexeme_tab", tab)
-    self.page = tab == "library" and not again and G_reader_settings:readSetting(LIBRARY_PAGE) or 1
+    self.page = tab == "library" and not again and self:keptPage() or 1
     self:refresh("flashui")
     if tab == "lexeme" then UIManager:nextTick(function() self:refreshDecks() end) end
 end
@@ -354,9 +382,7 @@ function Shell:paintLibrary(bb, x, y, w, h)
         self.page = math.min(self.page, pages)
         self:paintList(area, x, area_top, w, (self.page - 1) * per_page)
     end
-    if not self.search_results and next(self.filters.status) == nil then
-        G_reader_settings:saveSetting(LIBRARY_PAGE, self.page)
-    end
+    self:keepPage()
     self:paintScrollbar(bb, x + w, area_top, area_bottom, pages)
 
     if #self.books == 0 then

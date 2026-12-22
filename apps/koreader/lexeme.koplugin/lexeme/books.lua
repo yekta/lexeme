@@ -338,19 +338,38 @@ function Books.signature(list)
     return table.concat(parts, "\2")
 end
 
+-- Names as they sort: without case or accents, as search matches them, so "École" is beside "Eco"
+-- rather than after "Zola". Kept, as a sort asks for each many times.
+local sort_names = {}
+
+local function sortName(text)
+    local name = sort_names[text]
+    if not name then
+        name = Languages.fold(text)
+        sort_names[text] = name
+    end
+    return name
+end
+
+local function titleBefore(a, b)
+    local ta, tb = sortName(a.title), sortName(b.title)
+    if ta ~= tb then return ta < tb end
+    return a.title < b.title
+end
+
 -- Each sort in ascending order: oldest, A to Z.
 local SORTS = {
     recent = function(a, b)
         local ta = a.recent or math.max(a.last_read, a.added)
         local tb = b.recent or math.max(b.last_read, b.added)
         if ta ~= tb then return ta < tb end
-        return a.title > b.title
+        return titleBefore(b, a)
     end,
-    title = function(a, b) return a.title:lower() < b.title:lower() end,
+    title = titleBefore,
     author = function(a, b)
-        local aa, ab = Books.surname(a.authors):lower(), Books.surname(b.authors):lower()
+        local aa, ab = sortName(Books.surname(a.authors)), sortName(Books.surname(b.authors))
         if aa ~= ab then return aa < ab end
-        return a.title:lower() < b.title:lower()
+        return titleBefore(a, b)
     end,
     added = function(a, b) return a.added < b.added end,
 }

@@ -243,17 +243,23 @@ end
 
 --[[
 Highlighting over existing highlights joins them into one, as on a Kindle: they
-are removed and the selection grows to cover them, keeping their notes.
+are removed and the selection grows to cover them, keeping their notes. In a book whose file was
+replaced, a highlight can have an end that is no longer in it. crengine compares nothing with such a
+place, so whether it overlaps isn't known, and it's left alone.
 ]]
 local function absorbOverlapping(ui)
     local selected = ui.highlight.selected_text
     if not (ui.rolling and selected and selected.pos0 and selected.pos1) then return end
     local document = ui.document
     local function before(a, b) return document:compareXPointers(a, b) == 1 end
+    local function reaches(a, b)
+        local order = document:compareXPointers(b, a)
+        return order ~= nil and order ~= -1
+    end
     local pos0, pos1, notes, overlapping = selected.pos0, selected.pos1, {}, {}
     for i, item in ipairs(ui.annotation.annotations) do
         local overlaps = item.pos0 and item.pos1
-            and not before(item.pos1, selected.pos0) and not before(selected.pos1, item.pos0)
+            and reaches(item.pos1, selected.pos0) and reaches(selected.pos1, item.pos0)
         if overlaps then
             table.insert(overlapping, i)
             if before(item.pos0, pos0) then pos0 = item.pos0 end
@@ -262,9 +268,11 @@ local function absorbOverlapping(ui)
         end
     end
     if #overlapping == 0 then return end
+    local text = document:getTextFromXPointers(pos0, pos1)
+    if not text or text == "" then return end
     for i = #overlapping, 1, -1 do ui.highlight:deleteHighlight(overlapping[i]) end
     selected.pos0, selected.pos1 = pos0, pos1
-    selected.text = document:getTextFromXPointers(pos0, pos1)
+    selected.text = text
     if #notes > 0 then selected.note = table.concat(notes, "\n\n") end
 end
 

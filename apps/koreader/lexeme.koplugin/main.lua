@@ -16,6 +16,7 @@ local Shell = require("lexeme/shell")
 
 D.setIconDir(plugin_root .. "/icons")
 Layout.setStylesheet(plugin_root .. "/kindle.css")
+require("lexeme/safe_save").install()
 Lockscreen.setup()
 require("lexeme/wifi").setup()
 require("lexeme/screenshot").setup()

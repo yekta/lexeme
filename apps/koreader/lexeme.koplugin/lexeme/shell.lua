@@ -113,6 +113,7 @@ end
 -- quick: the last scan, scanned again shortly. scanned: a scan just done.
 function Shell:reload(quick, scanned)
     self.carousel_first, self.carousel_h = {}, {}
+    self.storage_warning = require("lexeme/storage").warning()
     if scanned then
         self.all = scanned
     else
@@ -944,6 +945,12 @@ function Shell:paintHome(bb, x, y, w, h)
     end
     local bottom = paintCarousel(self, bb, x, y + D.shell(243), w, "From Your Library", recent,
         function() self:setTab("library") end)
+    if self.storage_warning then
+        local baseline, size = bottom + D.s(56), D.s(36)
+        D.icon(bb, "triangle-alert", x + D.s(HOME_MARGIN), baseline - D.s(30), size, size)
+        D.text(bb, x + D.s(HOME_MARGIN) + size + D.s(12), baseline, D.face("regular", 30), self.storage_warning)
+        bottom = bottom + D.s(60)
+    end
     local connected = Sync.isConnected()
     local reading = G_reader_settings:nilOrTrue("lexeme_home_stats") and (require("lexeme/stats_page").summary())
     local sync_failed = connected and Sync.lastFailure() ~= nil

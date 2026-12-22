@@ -8,10 +8,18 @@ sends words and reading data to Lexeme.
 The scripts reach the Kindle over SSH. Set `KINDLE_HOST` to an SSH host
 (an entry in `~/.ssh/config` with key login as root); the default is `kindle`.
 
-- `pnpm run deploy` (`scripts/deploy.sh`) copies the plugin, checks every file
-  compiles, and has KOReader restart itself, which it only listens for in dev
-  mode. Wait about 25 seconds after a restart before tapping; earlier touches
-  are dropped.
+- `pnpm run deploy` (`scripts/deploy.sh`) copies the plugin beside the one in
+  use, checks that all of it arrived and compiles, puts it in place, and has
+  KOReader restart itself, which it only listens for in dev mode. Wait about 25
+  seconds after a restart before tapping; earlier touches are dropped. The
+  version it replaced stays as `plugins/lexeme.old`: to go back, move
+  `lexeme.koplugin` away, name that one `lexeme.koplugin`, and restart.
+- `scripts/speed-check.sh "<a finished book's file name>" > before.txt`, in dev
+  mode, times opening the book, page turns, look-ups, Home, the Library and
+  waking, always in the same way, with the most memory KOReader took. Run it
+  before and after installing a change, then
+  `scripts/speed-check.sh compare before.txt after.txt`. It takes about five
+  minutes and refuses a book that isn't marked as read.
 - `scripts/dev-mode.sh on` before testing on a Kindle someone reads on: it
   snapshots what reading leaves behind (statistics, look-ups, highlights,
   positions, history, the sync outbox) and pauses syncing, with "Dev Mode" shown by
@@ -138,6 +146,19 @@ screen's thread. A converted book's count comes from its marks file without
 opening it; a book with marks is loaded but not laid out, a book over 8 MB
 waits until it's next opened, and none is closed in the child, which would
 write its layout to crengine's cache.
+
+### Saving on a full disk
+
+KOReader writes settings, highlights and positions over the old file without
+checking that the new one arrived. With the storage full, the first save left an
+empty file beside a good backup, and the next, a minute later, put the empty one
+over the backup. `lexeme/safe_save.lua` replaces the two functions that do it:
+a save goes to `<file>.new`, every step is checked, and only a whole file takes
+the old one's place, as Android's AtomicFile does it. `.old` is made as KOReader
+makes it, but only from a whole file. When a save fails the old file stays, the
+reader is told that storage is full, and what's in memory is saved once there's
+room. It costs a rename and at most a stat a save. Home says when less than
+100 MB is left (`lexeme/storage.lua`).
 
 ### Opening long books
 

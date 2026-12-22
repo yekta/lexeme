@@ -440,15 +440,15 @@ end
 
 local kept_finished
 
--- The books marked read here, by key, as { title, authors, at } in epoch seconds, `at` nil when the
--- day isn't known. Kept until one of them changes; then only the sidecars that changed are read.
+-- The books marked read here, by key, as { title, authors, at, amazon_id } in epoch seconds, `at` nil
+-- when the day isn't known. Kept until one of them changes; then only the sidecars that changed are read.
 local function finishedInKOReader()
     local stamp = finishedStamp()
     if kept_finished and kept_finished.stamp == stamp then return kept_finished.books end
     local books = {}
     for key, book in pairs(require("lexeme/reading").finished()) do
         local at = book.finished_at and math.floor(book.finished_at / 1000)
-        books[key] = { title = book.title, authors = book.authors, at = at }
+        books[key] = { title = book.title, authors = book.authors, at = at, amazon_id = book.amazon_id }
     end
     kept_finished = { stamp = stamp, books = books }
     return books
@@ -478,7 +478,8 @@ and "Piranesi - Susanna Clarke", "Galîz Kahraman" and "Galiz Kahraman". Two tit
 when they're the same without case, accents and punctuation, or when one is the other's main title
 (before ":", "(", "[" or " - "), and the authors share a name where both are known. Only a whole
 title may equal a main title, so a series' books ("Dune: Messiah", "Dune: Part One") stay apart.
-Untitled books never match.
+Untitled books never match. A converted copy that keeps the Amazon book's id needs no title: "Blood
+Meridian (Vintage International)" and "Blood Meridian: Or the Evening Redness in the West" are one.
 ]]
 local UNTITLED = { [""] = true, ["untitled"] = true, ["untitled book"] = true }
 
@@ -565,13 +566,16 @@ end
 The finished books, each once: those marked read here and those the imported history finished. A book
 finished in both counts at Amazon's date, as a converted copy was marked finished the day it was
 converted; one finished twice in the same reader counts at the later date, the read again. One marked
-unread here doesn't count for having been finished in Amazon's.
+unread here doesn't count for having been finished in Amazon's. `also` lists the other names it has.
 ]]
 local function finishedBooks()
     local list, by_key, index = {}, {}, bookIndex()
-    local function add(key, title, authors, at, source)
-        local same = by_key[key] or index.find(title, authors)
+    -- `id`: the key the Amazon book a converted copy was made from has in the imported history.
+    local function add(key, title, authors, at, source, id)
+        local same = by_key[key] or id and by_key[id] or index.find(title, authors)
         if same then
+            if id then by_key[id] = by_key[id] or same end
+            if title ~= same.title then table.insert(same.also, { title = title, authors = authors }) end
             if same.source == source then
                 same.at = later(same.at, at)
             elseif source == "amazon" then
@@ -579,15 +583,20 @@ local function finishedBooks()
             end
             return
         end
-        local book = { title = title, authors = authors, at = at, source = source, marked = source == "koreader" }
+        local book = { title = title, authors = authors, also = {}, at = at, source = source,
+            marked = source == "koreader" }
         by_key[key] = book
+        if id then by_key[id] = book end
         table.insert(list, book)
         index.add(book, title, authors)
     end
     local here, keys = finishedInKOReader(), {}
     for key in pairs(here) do table.insert(keys, key) end
     table.sort(keys)
-    for _, key in ipairs(keys) do add(key, here[key].title, here[key].authors, here[key].at, "koreader") end
+    for _, key in ipairs(keys) do
+        local book = here[key]
+        add(key, book.title, book.authors, book.at, "koreader", book.amazon_id and "kindle:" .. book.amazon_id)
+    end
     for _, book in ipairs(importedBooks()) do
         if book.finished_at then add(book.key, book.title, book.authors, book.finished_at, "amazon") end
     end
@@ -650,6 +659,17 @@ local function booksHere()
         local book = add(finished.title, finished.authors, true)
         book.finished = true
         book.at = later(book.at, finished.at)
+        -- What was read under its other names is the same book's.
+        for _, name in ipairs(finished.also) do
+            local other = index.find(stringOr(name.title, "Untitled"), name.authors)
+            if other and other ~= book and not other.finished then
+                for _, id in ipairs(other.ids) do table.insert(book.ids, id) end
+                other.ids, other.one_with = {}, book
+            end
+        end
+    end
+    for i = #books, 1, -1 do
+        if books[i].one_with then table.remove(books, i) end
     end
     kept_books = { stamp = stamp, here = here, books = books }
     return books

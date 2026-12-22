@@ -65,6 +65,16 @@ local function addAnnotations(ui, annotations)
     return highlights + notes
 end
 
+-- The Amazon id of the book a converted copy was made from, as its settings say: in the import until the
+-- copy is first opened, then among the identifiers KOReader read in the book.
+function AmazonImport.bookId(settings)
+    local data = settings:readSetting("lexeme_amazon_import")
+    if type(data) == "table" and data.cde_key then return data.cde_key end
+    local props = settings:readSetting("doc_props")
+    local identifiers = type(props) == "table" and props.identifiers
+    return type(identifiers) == "string" and identifiers:match("urn:asin:(%w+)") or nil
+end
+
 -- Applies a book's import, if it has one. Runs once the book is laid out.
 function AmazonImport.apply(ui)
     if not (ui.rolling and ui.doc_settings) then return end

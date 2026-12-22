@@ -195,7 +195,7 @@ function Kindle.addBook(path, title, sidecar, read_at, authors)
     files[path] = { mode = "file", modification = 100, change = 100, size = 5 }
     Kindle.meta[path] = { title = title, authors = authors or "Ann Example" }
     if sidecar then
-        sidecar.doc_props = { title = title, authors = authors or "Ann Example" }
+        sidecar.doc_props = { title = title, authors = authors or "Ann Example", identifiers = sidecar.identifiers }
         Kindle.writeSidecar(path, sidecar)
     end
     if read_at then table.insert(Kindle.history, { file = path, time = read_at }) end

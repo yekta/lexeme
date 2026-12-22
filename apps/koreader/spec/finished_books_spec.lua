@@ -127,6 +127,29 @@ Kindle.files["/settings/statistics.sqlite3"] = { mode = "file", modification = 2
 check("a book read since is there", #Streak.localBooks(), 3)
 statistics = {}
 
+-- A converted copy whose title shares only its start with Amazon's: the Amazon id it keeps ties them.
+start({ "/books/copy1.epub", "Alpha (Classics)", { lexeme_amazon_import = { cde_key = "B000000001" },
+    summary = { status = "complete", modified = "2024-05-01" } } },
+    { "/books/copy2.epub", "Beta (Classics)", { identifiers = "urn:asin:B000000002",
+        summary = { status = "complete", modified = "2024-05-02" } }, LONG_AGO },
+    { "/books/copy3.epub", "Gamma (Classics)", { summary = { status = "complete", modified = "2024-05-03" } } })
+imported = { { key = "kindle:B000000001", title = "Alpha: On Beginnings", finished_at = os.time() },
+    { key = "kindle:B000000002", title = "Beta: On Seconds", finished_at = os.time() },
+    { key = "kindle:B000000003", title = "Gamma: On Thirds", finished_at = os.time() } }
+Kindle.files["/settings/statistics.sqlite3"] = { mode = "file", modification = 3, size = 3 }
+statistics = { { "Alpha (Classics)", "Ann Example", 60 }, { "Alpha: On Beginnings", "Ann Example", 5 },
+    { "Delta", "Ann Example", 7 } }
+Books.scan()
+Streak.forget()
+check("a converted copy and its Amazon book are one by the id, at Amazon's date", finished(), "4 (3 this year)")
+check("as Finished Books lists them", finishedList(), 4)
+local times = {}
+for _, book in ipairs(Streak.localBooks()) do table.insert(times, book.title .. " " .. (book.seconds or 0)) end
+table.sort(times)
+check("with the time read under both names in one", table.concat(times, ", "),
+    "Alpha (Classics) 65, Beta (Classics) 0, Delta 7, Gamma (Classics) 0, Gamma: On Thirds 0")
+statistics = {}
+
 -- Marking --------------------------------------------------------------------------------
 start({ "/books/new.epub", "Alpha" })
 check("a book never opened is new", listed("/books/new.epub").status, "new")

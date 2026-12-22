@@ -64,14 +64,17 @@ local function bookMetadata(path, mtime, manager)
     return meta
 end
 
--- The day a book was marked read, from its settings; kept with KOReader's book info, which the library
--- cache file holds while those settings are unchanged, so they're read once.
+-- The day a book was marked read and, for a converted copy, the Amazon id of the book it was made from,
+-- both from its settings; kept with KOReader's book info, which the library cache file holds while those
+-- settings are unchanged, so they're read once.
 local function markedReadOn(path, info)
-    if info.lexeme_read_on == nil then
-        local summary = DocSettings:open(path):readSetting("summary")
+    if info.lexeme_read_on == nil or info.lexeme_amazon_id == nil then
+        local settings = DocSettings:open(path)
+        local summary = settings:readSetting("summary")
         info.lexeme_read_on = summary and summary.modified or false
+        info.lexeme_amazon_id = require("lexeme/amazon_import").bookId(settings) or false
     end
-    return info.lexeme_read_on or nil
+    return info.lexeme_read_on or nil, info.lexeme_amazon_id or nil
 end
 
 -- `arrived`: when the file was put on the device (see AmazonLibrary.lastOpened).
@@ -92,7 +95,9 @@ local function describe(path, file, mtime, read_times, manager, arrived)
     local only_marked = info.been_opened and not info.percent_finished
     if only_marked and book.status == "reading" then book.status = "new" end
     -- A book in the history has its settings read when finished books are counted (Reading.finished).
-    if book.status == "complete" and not read_times[path] then book.read_on = markedReadOn(path, info) end
+    if book.status == "complete" and not read_times[path] then
+        book.read_on, book.amazon_id = markedReadOn(path, info)
+    end
     book.last_read = read_times[path] or 0
     -- What the Kindle's own reader did with the book: its progress until KOReader opens the
     -- book, and its last open for the "recent" order.

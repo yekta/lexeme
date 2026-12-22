@@ -152,8 +152,9 @@ end
 -- and the book's file are unchanged: Home counts finished books after each book closes.
 local finished_parts = {}
 
--- The books marked read, by key, as { title, authors, finished_at }, reading only the settings that
--- changed: those in the history, then the library's others, whose finished_at is nil when nothing says.
+-- The books marked read, by key, as { title, authors, finished_at, amazon_id }, reading only the settings
+-- that changed: those in the history, then the library's others, whose finished_at is nil when nothing
+-- says. `amazon_id` is that of the Amazon book a converted copy was made from.
 function Reading.finished()
     local finished, seen, in_history = {}, {}, {}
     local BookInfo = require("apps/filemanager/filemanagerbookinfo")
@@ -177,6 +178,7 @@ function Reading.finished()
                     authors = nonEmpty(props.authors),
                     finished = summary.status == "complete",
                     modified = summary.modified,
+                    amazon_id = require("lexeme/amazon_import").bookId(settings),
                 }
                 finished_parts[file] = part
             end
@@ -188,6 +190,7 @@ function Reading.finished()
                         title = part.title or listed.title,
                         authors = part.authors or nonEmpty(listed.authors),
                         finished_at = parseDatetime(part.modified) or (entry.time or 0) * 1000,
+                        amazon_id = part.amazon_id,
                     }
                 end
             end
@@ -199,6 +202,7 @@ function Reading.finished()
                 title = book.title,
                 authors = nonEmpty(book.authors),
                 finished_at = parseDatetime(book.read_on),
+                amazon_id = book.amazon_id,
             }
         end
     end

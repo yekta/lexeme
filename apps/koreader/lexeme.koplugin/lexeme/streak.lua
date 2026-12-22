@@ -297,6 +297,12 @@ local function importedStamp(conn)
     return table.concat(parts, ":")
 end
 
+-- KOReader's list of books as it stands: a book is added when it's first read.
+local function booksStamp(conn)
+    local columns = conn:exec("SELECT count(*), coalesce(max(id), 0) FROM book;")
+    return tostring(tonumber(columns[1][1])) .. ":" .. tostring(tonumber(columns[2][1]))
+end
+
 -- Counts the days from `since` on into `seconds`.
 local function countDays(conn, since, seconds)
     local columns = conn:exec(string.format(
@@ -323,7 +329,7 @@ local function countAll(conn, version)
     addTotals(conn, fresh, "")
     fresh.last = numberOf(conn, "SELECT coalesce(max(rowid), 0) FROM page_stat_data;")
     fresh.newest = visitAt(conn, fresh.last)
-    fresh.imported = importedStamp(conn)
+    fresh.imported, fresh.books = importedStamp(conn), booksStamp(conn)
     return fresh
 end
 
@@ -346,7 +352,7 @@ local function addNew(conn, kept)
         kept.last, kept.newest = last, visitAt(conn, last)
         kept.version = kept.version + 1
     end
-    kept.imported = importedStamp(conn)
+    kept.imported, kept.books = importedStamp(conn), booksStamp(conn)
     return true
 end
 
@@ -459,6 +465,10 @@ local function importedBooks()
     return books
 end
 
+local function stringOr(value, fallback)
+    return type(value) == "string" and value ~= "" and value or fallback
+end
+
 --[[
 One book under several names. Amazon's history can list a book twice (as a sample and as the
 purchase, or as a personal document and a store book), and a converted copy KOReader has finished
@@ -477,8 +487,12 @@ local function plain(text)
     return (text:gsub("\226\128[\144-\167]", " "):gsub("%p", " "):gsub("%s+", " "):gsub("^ ", ""):gsub(" $", ""))
 end
 
--- The whole title and its main title, folded and plain.
+-- The whole title and its main title, folded and plain, kept as every count asks for them.
+local title_forms = {}
+
 local function titleForms(title)
+    local known = title_forms[title]
+    if known then return known.whole, known.main end
     local folded = Languages.fold(title)
     local cut
     for _, separator in ipairs({ "%s*[:%(%[]", "%s+%-%s" }) do
@@ -486,16 +500,22 @@ local function titleForms(title)
         if at and at > 1 and (not cut or at < cut) then cut = at end
     end
     local whole = plain(folded)
-    return whole, cut and plain(folded:sub(1, cut - 1)) or whole
+    local main = cut and plain(folded:sub(1, cut - 1)) or whole
+    title_forms[title] = { whole = whole, main = main }
+    return whole, main
 end
 
--- The names of three letters or more in an authors line, or nil when there's none ("N/A").
+-- The names of three letters or more in an authors line, or nil when there's none ("N/A"); kept too.
+local names_of = {}
+
 local function namesOf(authors)
     if type(authors) ~= "string" then return nil end
+    if names_of[authors] ~= nil then return names_of[authors] or nil end
     local names, any = {}, false
     for name in plain(Languages.fold(authors)):gmatch("%S+") do
         if #name >= 3 then names[name], any = true, true end
     end
+    names_of[authors] = any and names
     return any and names or nil
 end
 
@@ -542,15 +562,15 @@ local function later(a, b)
 end
 
 --[[
-Finished books by key, each book once: those marked read here and those the imported history finished.
-A book finished in both counts at Amazon's date, as a converted copy was marked finished the day it was
+The finished books, each once: those marked read here and those the imported history finished. A book
+finished in both counts at Amazon's date, as a converted copy was marked finished the day it was
 converted; one finished twice in the same reader counts at the later date, the read again. One marked
 unread here doesn't count for having been finished in Amazon's.
 ]]
 local function finishedBooks()
-    local books, index = {}, bookIndex()
+    local list, by_key, index = {}, {}, bookIndex()
     local function add(key, title, authors, at, source)
-        local same = books[key] or index.find(title, authors)
+        local same = by_key[key] or index.find(title, authors)
         if same then
             if same.source == source then
                 same.at = later(same.at, at)
@@ -560,10 +580,14 @@ local function finishedBooks()
             return
         end
         local book = { title = title, authors = authors, at = at, source = source, marked = source == "koreader" }
-        books[key] = book
+        by_key[key] = book
+        table.insert(list, book)
         index.add(book, title, authors)
     end
-    for key, book in pairs(finishedInKOReader()) do add(key, book.title, book.authors, book.at, "koreader") end
+    local here, keys = finishedInKOReader(), {}
+    for key in pairs(here) do table.insert(keys, key) end
+    table.sort(keys)
+    for _, key in ipairs(keys) do add(key, here[key].title, here[key].authors, here[key].at, "koreader") end
     for _, book in ipairs(importedBooks()) do
         if book.finished_at then add(book.key, book.title, book.authors, book.finished_at, "amazon") end
     end
@@ -572,9 +596,62 @@ local function finishedBooks()
         local same = index.find(book.title, book.authors)
         if same and not same.marked then unread[same] = true end
     end
-    for key, book in pairs(books) do
-        if unread[book] then books[key] = nil end
+    local finished = {}
+    for _, book in ipairs(list) do
+        if not unread[book] then table.insert(finished, book) end
     end
+    return finished
+end
+
+local kept_titles, kept_books
+
+-- The books in KOReader's statistics, as { id, title, authors }, read again once there's another.
+local function statisticsBooks(stamp)
+    if stamp and kept_titles and kept_titles.stamp == stamp then return kept_titles.books end
+    local columns = columnsOf("SELECT id, title, authors FROM book ORDER BY title, authors, id;")
+    local books = {}
+    for i = 1, columns and #columns[1] or 0 do
+        books[i] = { id = tonumber(columns[1][i]), title = columns[2][i], authors = columns[3][i] }
+    end
+    kept_titles = stamp and { stamp = stamp, books = books } or nil
+    return books
+end
+
+--[[
+This Kindle's books, each once, as { title, authors, ids in the statistics, finished, at }: those in
+KOReader's statistics, the imported Amazon history's among them, and the finished ones. A book in both
+is one book, found as finishedBooks finds them. Reading in untitled books is one entry, as there's no
+telling those books apart; each untitled finished book is its own. Home's Finished and the lists of
+books both come from here.
+]]
+local function booksHere()
+    local days, here = daysCounted(), finishedInKOReader()
+    local stamp = days.books and days.books .. "/" .. tostring(days.imported)
+    local kept = kept_books
+    if stamp and kept and kept.stamp == stamp and kept.here == here then return kept.books end
+    local books, index, untitled = {}, bookIndex(), nil
+    local function add(title, authors, finished)
+        title = stringOr(title, "Untitled")
+        local reading_untitled = not finished and UNTITLED[(titleForms(title))]
+        local book = index.find(title, authors) or (reading_untitled and untitled or nil)
+        if not book then
+            book = { title = title, ids = {}, finished = false }
+            index.add(book, title, authors)
+            if reading_untitled then untitled = book end
+            table.insert(books, book)
+        end
+        book.authors = book.authors or stringOr(authors, nil)
+        return book
+    end
+    for _, row in ipairs(statisticsBooks(days.books)) do
+        table.insert(add(row.title, row.authors, false).ids, row.id)
+    end
+    for _, finished in ipairs(finishedBooks()) do
+        local book = add(finished.title, finished.authors, true)
+        book.finished = true
+        book.at = later(book.at, finished.at)
+    end
+    kept_books = { stamp = stamp, here = here, books = books }
     return books
 end
 
@@ -615,9 +692,11 @@ function Streak.localSummary()
     local week = 0
     for i = #days - 6, #days do week = week + days[i].seconds end
     local year, finished, finished_this_year = os.date("%Y", now), 0, 0
-    for _, book in pairs(finishedBooks()) do
-        finished = finished + 1
-        if book.at and os.date("%Y", book.at) == year then finished_this_year = finished_this_year + 1 end
+    for _, book in ipairs(booksHere()) do
+        if book.finished then
+            finished = finished + 1
+            if book.at and os.date("%Y", book.at) == year then finished_this_year = finished_this_year + 1 end
+        end
     end
     local summary = {
         days = days,
@@ -702,10 +781,6 @@ local function isoTime(text)
     return os.time{ year = y, month = mo, day = d, hour = h, min = mi, sec = s } + utcOffsetMinutes() * 60
 end
 
-local function stringOr(value, fallback)
-    return type(value) == "string" and value ~= "" and value or fallback
-end
-
 -- Lexeme's books, kept for when they can't be fetched. Nil when Lexeme didn't answer.
 function Streak.fetchBooks()
     local ok, body = Api.get("/api/v1/books")
@@ -731,34 +806,20 @@ function Streak.keptBooks()
     return store():readSetting("books")
 end
 
--- This Kindle's books: KOReader's reading, the imported Amazon history's among it, and the finished
--- books. A book in both is one book, found as finishedBooks finds them. Reading in untitled books is
--- one entry, as there's no telling those books apart; each untitled finished book is its own.
+-- This Kindle's books, with the time read in each.
 function Streak.localBooks()
-    local books, index, untitled = {}, bookIndex(), nil
-    local function add(title, authors, seconds, finished, finished_at)
-        title = stringOr(title, "Untitled")
-        local reading_untitled = not finished and UNTITLED[(titleForms(title))]
-        local book = index.find(title, authors) or (reading_untitled and untitled or nil)
-        if not book then
-            book = { title = title, seconds = 0, finished = false }
-            index.add(book, title, authors)
-            if reading_untitled then untitled = book end
-            table.insert(books, book)
-        end
-        book.authors = book.authors or stringOr(authors, nil)
-        book.seconds = book.seconds + (tonumber(seconds) or 0)
-        if finished then
-            book.finished = true
-            book.finished_at = later(book.finished_at, finished_at)
-        end
-    end
-    local stats = columnsOf(string.format([[SELECT b.title, b.authors, coalesce(v.seconds, 0) FROM book b
-        LEFT JOIN (SELECT id_book, total(duration) AS seconds FROM (%s) GROUP BY id_book) v ON v.id_book = b.id;]],
+    local seconds = {}
+    local columns = columnsOf(string.format("SELECT id_book, total(duration) FROM (%s) GROUP BY id_book;",
         countedVisits(0)))
-    for i = 1, stats and #stats[1] or 0 do add(stats[1][i], stats[2][i], stats[3][i]) end
-    for _, book in pairs(finishedBooks()) do add(book.title, book.authors, 0, true, book.at) end
-    return books
+    for i = 1, columns and #columns[1] or 0 do seconds[tonumber(columns[1][i])] = tonumber(columns[2][i]) end
+    local list = {}
+    for _, book in ipairs(booksHere()) do
+        local read = 0
+        for _, id in ipairs(book.ids) do read = read + (seconds[id] or 0) end
+        table.insert(list, { title = book.title, authors = book.authors, seconds = read, finished = book.finished,
+            finished_at = book.at })
+    end
+    return list
 end
 
 return Streak

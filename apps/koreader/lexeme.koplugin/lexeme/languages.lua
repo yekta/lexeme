@@ -74,7 +74,9 @@ local FOLDS = {
 -- are the same, and so are "İstanbul" and "istanbul" (a combining mark left after lowercasing,
 -- like the dot of "İ", is dropped).
 function Languages.fold(text)
-    text = Utf8Proc.lowercase(text or "")
+    if not text then return "" end
+    if not text:find("[\128-\255]") then return text:lower() end
+    text = Utf8Proc.lowercase(text)
     return (text:gsub("[\195-\197][\128-\191]", FOLDS):gsub("\204[\128-\191]", ""):gsub("\205[\128-\175]", ""))
 end
 

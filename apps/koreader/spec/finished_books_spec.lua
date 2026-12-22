@@ -12,6 +12,29 @@ Kindle.stub("luasettings", { open = function()
     return { readSetting = function() return account_goal and { daily_minutes = account_goal } end }
 end })
 Kindle.stub("lexeme/api", { token = function() return settings.lexeme_token end })
+-- KOReader's statistics: the books it knows, as { title, authors, seconds read }.
+local statistics = {}
+local function column(f)
+    local values = {}
+    for i, book in ipairs(statistics) do values[i] = f(i, book) end
+    return values
+end
+Kindle.stub("lua-ljsqlite3/init", { open = function()
+    return { close = function() end, exec = function(_, sql)
+        if sql:find("lexeme_amazon", 1, true) then error("no such table") end
+        if sql:find("^SELECT id, title, authors") then
+            return { column(function(i) return i end), column(function(_, b) return b[1] end),
+                column(function(_, b) return b[2] end) }
+        elseif sql:find("^SELECT id_book, total") then
+            return { column(function(i) return i end), column(function(_, b) return b[3] end) }
+        elseif sql:find("FROM book;", 1, true) then
+            return { { #statistics }, { #statistics } }
+        elseif sql:find("^SELECT date") then
+            return nil
+        end
+        return { { 0 }, { 0 }, { 0 }, { 0 } }
+    end }
+end })
 -- reading.lua only has to load.
 for _, name in ipairs({ "locations", "headwords" }) do Kindle.stub("lexeme/" .. name, {}) end
 Kindle.stub("ffi/sha2", { md5 = function() return function() return ("0"):rep(32) end end })
@@ -82,6 +105,28 @@ Kindle.amazon["/books/a.epub"] = { percent = 0.98, read = true }
 Books.scan()
 Streak.forget()
 check("one the Kindle's own reader has as read counts, as the Library shows it", finished(), "1 (0 this year)")
+
+-- A converted copy's title and Amazon's differ, and only the plain title KOReader's statistics have ties them.
+start({ "/books/a.epub", "Alpha (Classics - Example", { percent_finished = 0.9,
+    summary = { status = "complete", modified = "2024-05-01" } }, LONG_AGO })
+imported = { { key = "x", title = "Alpha: On Beginnings", authors = "Ann Example", finished_at = LONG_AGO } }
+Kindle.files["/settings/statistics.sqlite3"] = { mode = "file", modification = 1, size = 1 }
+statistics = { { "Alpha", "Ann Example", 60 }, { "Beta", "Ann Example", 30 }, { "Alpha: On Beginnings", nil, 5 } }
+Streak.forget()
+local function finishedList()
+    local n = 0
+    for _, book in ipairs(Streak.localBooks()) do if book.finished then n = n + 1 end end
+    return n
+end
+check("Home counts one book known by two titles once", finished(), "1 (0 this year)")
+check("as Finished Books lists it", finishedList(), 1)
+local alpha = Streak.localBooks()[1]
+check("with the time read under each", alpha.title .. " " .. alpha.seconds, "Alpha 65")
+statistics = { { "Alpha", "Ann Example", 60 }, { "Beta", "Ann Example", 30 },
+    { "Alpha: On Beginnings", "Ann Example", 5 }, { "Gamma", "Bo Example", 7 } }
+Kindle.files["/settings/statistics.sqlite3"] = { mode = "file", modification = 2, size = 2 }
+check("a book read since is there", #Streak.localBooks(), 3)
+statistics = {}
 
 -- Marking --------------------------------------------------------------------------------
 start({ "/books/new.epub", "Alpha" })

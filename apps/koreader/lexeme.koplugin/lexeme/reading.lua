@@ -11,6 +11,7 @@ local ReadHistory = require("readhistory")
 local Books = require("lexeme/books")
 local Headwords = require("lexeme/headwords")
 local Locations = require("lexeme/locations")
+local ReadMark = require("lexeme/read_mark")
 local lfs = require("libs/libkoreader-lfs")
 local md5 = require("ffi/sha2").md5
 local util = require("util")
@@ -45,9 +46,9 @@ end
 
 local function nonEmpty(value) return type(value) == "string" and value ~= "" and value or nil end
 
--- A book read to the end counts as read even if nobody marked it.
-local function isFinished(summary, progress)
-    return summary.status == "complete" or (progress or 0) >= 1
+-- Lexeme takes a book read to the end as read even if nobody marked it, unless it was marked unread.
+local function isFinishedForLexeme(file, summary, progress)
+    return summary.status == "complete" or ((progress or 0) >= 1 and not ReadMark.unread()[file])
 end
 
 -- "2026-11-23 15:20:05" (KOReader's datetime format) as epoch milliseconds.
@@ -111,7 +112,7 @@ function Reading.books()
                 changed_at[key] = sidecar and lfs.attributes(sidecar, "modification") or 0
                 local title = nonEmpty(props.title) or listed.title
                 local progress = settings:readSetting("percent_finished")
-                local finished = isFinished(summary, progress)
+                local finished = isFinishedForLexeme(file, summary, progress)
                 table.insert(books, {
                     id = Reading.stableId("book:" .. key),
                     key = key,
@@ -150,16 +151,17 @@ end
 -- and the book's file are unchanged: Home counts finished books after each book closes.
 local finished_parts = {}
 
--- The books in the history read to the end, by key, with the title, authors and finished_at
--- Reading.books gives them, reading only the settings that changed.
+-- The books marked read, by key, as { title, authors, finished_at }, reading only the settings that
+-- changed: those in the history, then the library's others, whose finished_at is nil when nothing says.
 function Reading.finished()
-    local finished, seen = {}, {}
+    local finished, seen, in_history = {}, {}, {}
     local BookInfo = require("apps/filemanager/filemanagerbookinfo")
     for _, entry in ipairs(ReadHistory.hist) do
         local file = entry.file
         local attr = file and lfs.attributes(file)
         local sidecar = attr and attr.mode == "file" and DocSettings:findSidecarFile(file)
         if sidecar then
+            in_history[file] = true
             local stamp = table.concat({ fileStamp(sidecar), fileStamp(DocSettings:findCustomMetadataFile(file)),
                 attr.modification .. ":" .. attr.size }, "|")
             local part = finished_parts[file]
@@ -172,7 +174,7 @@ function Reading.finished()
                     key = Reading.bookKey(file, settings),
                     title = nonEmpty(props.title),
                     authors = nonEmpty(props.authors),
-                    finished = isFinished(summary, settings:readSetting("percent_finished")),
+                    finished = summary.status == "complete",
                     modified = summary.modified,
                 }
                 finished_parts[file] = part
@@ -188,6 +190,15 @@ function Reading.finished()
                     }
                 end
             end
+        end
+    end
+    for _, book in ipairs(Books.markedRead()) do
+        if not in_history[book.path] then
+            finished[book.path] = {
+                title = book.title,
+                authors = nonEmpty(book.authors),
+                finished_at = parseDatetime(book.read_on),
+            }
         end
     end
     return finished

@@ -894,6 +894,28 @@ function Settings:screenPage()
     }
 end
 
+local GOAL_MINUTES = { 5, 10, 15, 20, 30, 45, 60, 90, 120 }
+
+-- "15 minutes", "1 hour", "1 hour 30 minutes".
+local function goalLabel(minutes)
+    local hours, rest = math.floor(minutes / 60), minutes % 60
+    local parts = {}
+    if hours > 0 then table.insert(parts, hours .. (hours == 1 and " hour" or " hours")) end
+    if rest > 0 then table.insert(parts, rest .. (rest == 1 and " minute" or " minutes")) end
+    return table.concat(parts, " ")
+end
+
+local function goalItems(self)
+    local items = {}
+    for _, minutes in ipairs(GOAL_MINUTES) do
+        table.insert(items, { text = goalLabel(minutes), callback = function()
+            require("lexeme/streak").setGoalMinutes(minutes)
+            self:refresh()
+        end })
+    end
+    return items
+end
+
 local PROGRESS_UNITS = {
     { key = "location", label = "Locations" },
     { key = "page", label = "Pages" },
@@ -952,7 +974,13 @@ function Settings:libraryPage()
                         G_reader_settings:flipNilOrTrue("lexeme_study_tab")
                         self:refresh()
                     end,
-                } or nil,
+                } or {
+                    -- An account's own goal is set in Lexeme.
+                    title = "Daily reading goal",
+                    subtitle = "How long you want to read each day.",
+                    value = goalLabel(require("lexeme/streak").goalMinutes()),
+                    dropdown = goalItems(self),
+                },
                 connected and {
                     title = "Progress units",
                     subtitle = "Show where you are in a book as locations or pages in Lexeme.",

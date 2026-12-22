@@ -64,6 +64,16 @@ local function bookMetadata(path, mtime, manager)
     return meta
 end
 
+-- The day a book was marked read, from its settings; kept with KOReader's book info, which the library
+-- cache file holds while those settings are unchanged, so they're read once.
+local function markedReadOn(path, info)
+    if info.lexeme_read_on == nil then
+        local summary = DocSettings:open(path):readSetting("summary")
+        info.lexeme_read_on = summary and summary.modified or false
+    end
+    return info.lexeme_read_on or nil
+end
+
 -- `arrived`: when the file was put on the device (see AmazonLibrary.lastOpened).
 local function describe(path, file, mtime, read_times, manager, arrived)
     local kind = KINDS[(file:match("%.([^.]+)$") or ""):lower()]
@@ -78,6 +88,11 @@ local function describe(path, file, mtime, read_times, manager, arrived)
     book.opened = info.been_opened
     book.percent = info.percent_finished
     book.status = info.been_opened and (info.status or "reading") or "new"
+    -- Settings without a position are of a book that was only marked, never opened in KOReader.
+    local only_marked = info.been_opened and not info.percent_finished
+    if only_marked and book.status == "reading" then book.status = "new" end
+    -- A book in the history has its settings read when finished books are counted (Reading.finished).
+    if book.status == "complete" and not read_times[path] then book.read_on = markedReadOn(path, info) end
     book.last_read = read_times[path] or 0
     -- What the Kindle's own reader did with the book: its progress until KOReader opens the
     -- book, and its last open for the "recent" order.
@@ -87,9 +102,13 @@ local function describe(path, file, mtime, read_times, manager, arrived)
         local converted = path:find("/Converted/", 1, true)
         local opened = converted and amazon.last_access or AmazonLibrary.lastOpened(amazon, arrived)
         book.last_read = math.max(book.last_read, opened)
-        if not info.been_opened and (amazon.percent > 0 or amazon.read) then
+        if not info.percent_finished and (amazon.percent > 0 or amazon.read) then
             book.percent = amazon.percent
-            book.status = amazon.read and "complete" or "reading"
+            if amazon.read and not info.been_opened then
+                book.status = "complete"
+            elseif book.status == "new" and amazon.percent > 0 then
+                book.status = "reading"
+            end
         end
         -- A converted copy isn't a new book: it takes the original's place in "recent".
         if path:find("/Converted/", 1, true) then book.recent = book.last_read end
@@ -287,6 +306,25 @@ function Books.lastScan()
         list[i] = book.path == recent and Books.forPath(book.path) or book
     end
     last_scan = list
+    return list
+end
+
+-- Describes one book of the last scan again, after its settings changed.
+function Books.describeAgain(path)
+    for i, book in ipairs(last_scan or {}) do
+        if book.path == path then
+            last_scan[i] = Books.forPath(path)
+            return
+        end
+    end
+end
+
+-- The books the library shows as read, as last scanned.
+function Books.markedRead()
+    local list = {}
+    for _, book in ipairs(last_scan or {}) do
+        if book.status == "complete" then table.insert(list, book) end
+    end
     return list
 end
 

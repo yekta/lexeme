@@ -14,6 +14,8 @@ local Languages = require("lexeme/languages")
 local Streak = {}
 
 local DAYS = 365
+-- Lexeme's default daily goal.
+local DEFAULT_GOAL_MINUTES = 15
 
 local function store()
     return LuaSettings:open(DataStorage:getSettingsDir() .. "/lexeme_streak.lua")
@@ -39,7 +41,7 @@ function Streak.refresh()
         fetched_at = os.time(),
         first_day = body.days[1] and body.days[1].day,
         seconds = seconds,
-        daily_minutes = tonumber(body.goal.daily_minutes) or 15,
+        daily_minutes = tonumber(body.goal.daily_minutes) or DEFAULT_GOAL_MINUTES,
         day_starts_at = tonumber(body.goal.day_starts_at) or 0,
         streak = tonumber(body.streak) or 0,
         total_seconds = tonumber(body.total_seconds) or 0,
@@ -414,7 +416,8 @@ local function readingDays()
     return days
 end
 
--- What KOReader's finished books depend on: the books in the history and their sidecars.
+-- What the books marked read here depend on: the books in the history and their sidecars, and the
+-- library's other read books.
 local function finishedStamp()
     local DocSettings = require("docsettings")
     local parts = {}
@@ -423,19 +426,23 @@ local function finishedStamp()
         parts[#parts + 1] = string.format("%s@%s:%s", tostring(entry.file), tostring(entry.time),
             sidecar and fileStamp(sidecar) or "-")
     end
+    for _, book in ipairs(require("lexeme/books").markedRead()) do
+        parts[#parts + 1] = book.path .. "@" .. (book.read_on or "-")
+    end
     return table.concat(parts, "|")
 end
 
 local kept_finished
 
--- The books KOReader finished, by key, as { title, authors, at } in epoch seconds. Kept until a
--- book in the history or its sidecar changes; then only the sidecars that changed are read.
+-- The books marked read here, by key, as { title, authors, at } in epoch seconds, `at` nil when the
+-- day isn't known. Kept until one of them changes; then only the sidecars that changed are read.
 local function finishedInKOReader()
     local stamp = finishedStamp()
     if kept_finished and kept_finished.stamp == stamp then return kept_finished.books end
     local books = {}
     for key, book in pairs(require("lexeme/reading").finished()) do
-        books[key] = { title = book.title, authors = book.authors, at = math.floor(book.finished_at / 1000) }
+        local at = book.finished_at and math.floor(book.finished_at / 1000)
+        books[key] = { title = book.title, authors = book.authors, at = at }
     end
     kept_finished = { stamp = stamp, books = books }
     return books
@@ -529,10 +536,16 @@ local function bookIndex()
     return index
 end
 
+local function later(a, b)
+    if a and b then return math.max(a, b) end
+    return a or b
+end
+
 --[[
-Finished books by key, each book once: KOReader's and those the imported history finished. A book
-finished in both counts at Amazon's date, as a converted copy was marked finished the day it was
-converted; one finished twice in the same reader counts at the later date, the read again.
+Finished books by key, each book once: those marked read here and those the imported history finished.
+A book finished in both counts at Amazon's date, as a converted copy was marked finished the day it was
+converted; one finished twice in the same reader counts at the later date, the read again. One marked
+unread here doesn't count for having been finished in Amazon's.
 ]]
 local function finishedBooks()
     local books, index = {}, bookIndex()
@@ -540,13 +553,13 @@ local function finishedBooks()
         local same = books[key] or index.find(title, authors)
         if same then
             if same.source == source then
-                same.at = math.max(same.at, at)
+                same.at = later(same.at, at)
             elseif source == "amazon" then
                 same.at, same.source = at, source
             end
             return
         end
-        local book = { title = title, authors = authors, at = at, source = source }
+        local book = { title = title, authors = authors, at = at, source = source, marked = source == "koreader" }
         books[key] = book
         index.add(book, title, authors)
     end
@@ -554,10 +567,35 @@ local function finishedBooks()
     for _, book in ipairs(importedBooks()) do
         if book.finished_at then add(book.key, book.title, book.authors, book.finished_at, "amazon") end
     end
+    local unread = {}
+    for _, book in pairs(require("lexeme/read_mark").unread()) do
+        local same = index.find(book.title, book.authors)
+        if same and not same.marked then unread[same] = true end
+    end
+    for key, book in pairs(books) do
+        if unread[book] then books[key] = nil end
+    end
     return books
 end
 
+-- The daily goal in minutes: the Lexeme account's, else the one chosen in Settings.
+function Streak.goalMinutes()
+    local saved = store():readSetting("streak")
+    if Api.token() and saved and saved.daily_minutes then return saved.daily_minutes end
+    return G_reader_settings:readSetting("lexeme_daily_goal") or saved and saved.daily_minutes or DEFAULT_GOAL_MINUTES
+end
+
+function Streak.setGoalMinutes(minutes)
+    G_reader_settings:saveSetting("lexeme_daily_goal", minutes)
+    Streak.forget()
+end
+
 local cached
+
+-- Counts afresh the next time: a book was marked read or unread, or the goal changed.
+function Streak.forget()
+    cached, kept_finished = nil, nil
+end
 
 -- Streak.summary's fields, counted on this Kindle; `streak` is the days read in a row up to today.
 function Streak.localSummary()
@@ -579,13 +617,11 @@ function Streak.localSummary()
     local year, finished, finished_this_year = os.date("%Y", now), 0, 0
     for _, book in pairs(finishedBooks()) do
         finished = finished + 1
-        if os.date("%Y", book.at) == year then finished_this_year = finished_this_year + 1 end
+        if book.at and os.date("%Y", book.at) == year then finished_this_year = finished_this_year + 1 end
     end
-    local saved = store():readSetting("streak")
     local summary = {
         days = days,
-        -- The goal last fetched from Lexeme, or Lexeme's default.
-        goal_minutes = saved and saved.daily_minutes or 15,
+        goal_minutes = Streak.goalMinutes(),
         today = days[#days].seconds,
         week = week,
         total = total,
@@ -700,9 +736,9 @@ end
 -- one entry, as there's no telling those books apart; each untitled finished book is its own.
 function Streak.localBooks()
     local books, index, untitled = {}, bookIndex(), nil
-    local function add(title, authors, seconds, finished_at)
+    local function add(title, authors, seconds, finished, finished_at)
         title = stringOr(title, "Untitled")
-        local reading_untitled = not finished_at and UNTITLED[(titleForms(title))]
+        local reading_untitled = not finished and UNTITLED[(titleForms(title))]
         local book = index.find(title, authors) or (reading_untitled and untitled or nil)
         if not book then
             book = { title = title, seconds = 0, finished = false }
@@ -712,16 +748,16 @@ function Streak.localBooks()
         end
         book.authors = book.authors or stringOr(authors, nil)
         book.seconds = book.seconds + (tonumber(seconds) or 0)
-        if finished_at then
+        if finished then
             book.finished = true
-            book.finished_at = math.max(book.finished_at or 0, finished_at)
+            book.finished_at = later(book.finished_at, finished_at)
         end
     end
     local stats = columnsOf(string.format([[SELECT b.title, b.authors, coalesce(v.seconds, 0) FROM book b
         LEFT JOIN (SELECT id_book, total(duration) AS seconds FROM (%s) GROUP BY id_book) v ON v.id_book = b.id;]],
         countedVisits(0)))
     for i = 1, stats and #stats[1] or 0 do add(stats[1][i], stats[2][i], stats[3][i]) end
-    for _, book in pairs(finishedBooks()) do add(book.title, book.authors, 0, book.at) end
+    for _, book in pairs(finishedBooks()) do add(book.title, book.authors, 0, true, book.at) end
     return books
 end
 

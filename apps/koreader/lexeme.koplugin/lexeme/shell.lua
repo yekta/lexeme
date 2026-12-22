@@ -9,6 +9,7 @@ local D = require("lexeme/draw")
 local LibrarySheets = require("lexeme/library_sheets")
 local Menu = require("lexeme/menu")
 local Quick = require("lexeme/quick")
+local ReadMark = require("lexeme/read_mark")
 local Scrollbar = require("lexeme/scrollbar")
 local Status = require("lexeme/status")
 local Streak = require("lexeme/streak")
@@ -210,15 +211,8 @@ function Shell:hasFilters()
 end
 
 function Shell:toggleRead(book)
-    local BookList = require("ui/widget/booklist")
-    local DocSettings = require("docsettings")
-    local settings = DocSettings:open(book.path)
-    local summary = settings:readSetting("summary") or {}
-    summary.status = book.status == "complete" and "reading" or "complete"
-    settings:saveSetting("summary", summary)
-    settings:flush()
-    BookList.resetBookInfoCache(book.path)
-    self:reload()
+    ReadMark.set(book, book.status ~= "complete")
+    self:reload(true)
     self:refresh()
 end
 
@@ -233,6 +227,7 @@ function Shell:deleteBook(book)
     settings:purge()
     os.remove(book.path)
     require("readhistory"):removeItemByPath(book.path)
+    ReadMark.forget(book.path)
     self:reload()
     self:refresh()
 end

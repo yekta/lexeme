@@ -11,6 +11,7 @@ local Layout = require("lexeme/layout")
 local Marks = require("lexeme/marks")
 local Notes = require("lexeme/notes")
 local Quick = require("lexeme/quick")
+local ReadMark = require("lexeme/read_mark")
 local Reading = require("lexeme/reading")
 local Selection = require("lexeme/selection")
 local Toolbar = require("lexeme/toolbar")
@@ -62,7 +63,7 @@ local function showEndOfBook(ui)
         return {
             {
                 text = book.status == "complete" and "Mark as unread" or "Mark as read",
-                callback = function() ui.status:markBook() end,
+                callback = function() ReadMark.set(book, book.status ~= "complete", ui.doc_settings) end,
             },
             { text = "Go to beginning", callback = function() ui.gotopage:onGoToBeginning() end },
             { text = "About this book", callback = function() require("lexeme/about").open(book.path, ui) end },

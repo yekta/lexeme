@@ -285,6 +285,9 @@ A few things Amazon's reader doesn't do:
 - **Language** in the library's Filters lists the languages the books are in,
   from coverbrowser's metadata, read in one query (asking book by book reads
   every cover too: seconds instead of 0.2 s).
+- **Daily reading goal** (Settings > Home and library, 15 minutes by default) is
+  what Home's calendar and the streak screen measure a day by. With a Lexeme
+  account the goal set there counts, and the row isn't shown.
 - **Mark words you're learning** (Settings > Reading options, off by default)
   draws a dotted line under Vocabulary Builder's Learning words in the book's
   language (`lexeme/vocab_marks.lua`). A page's text is checked against them

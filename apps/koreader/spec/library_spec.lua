@@ -89,4 +89,17 @@ shell:toggleRead(Books.forPath("/books/A.epub"))
 Kindle.runTasks(true)
 check("a book marked read stays read", shell.all[1].status, "complete")
 
+-- The list's rows -------------------------------------------------------------------------
+library("A")
+local D = require("lexeme/draw")
+local title_width, dots_x
+D.s = function(n) return n end
+D.wrap = function(_, title, width) title_width = width return { title } end
+D.icon = function(_, name, x) if name == "ellipsis-vertical" then dots_x = x end end
+shell = Shell:new{}
+shell.books = Books.lastScan()
+for _, name in ipairs({ "paintCover", "paintBadge", "hit", "pressable" }) do shell[name] = function() end end
+shell:paintList({}, 0, 0, 1236, 0)
+check("a long title is cut before the row's dots", 225 + title_width < dots_x)
+
 Kindle.finish()

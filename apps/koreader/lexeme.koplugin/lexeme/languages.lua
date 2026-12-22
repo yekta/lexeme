@@ -138,10 +138,10 @@ local function words(text)
     return list
 end
 
--- The language a sentence is in, and whether that's clear (several common words, well ahead of
--- any other language).
+-- The language a sentence is in, whether that's clear (several common words, well ahead of any other
+-- language), and whether it's ahead at all.
 function Languages.detect(text)
-    if not text or text == "" then return nil, false end
+    if not text or text == "" then return nil, false, false end
     local counts = {}
     for _, word in ipairs(words(text)) do
         for code, set in pairs(common) do
@@ -156,7 +156,7 @@ function Languages.detect(text)
             second_n = n
         end
     end
-    return best, best_n >= 3 and best_n >= second_n * 1.5
+    return best, best_n >= 3 and best_n >= second_n * 1.5, best_n > second_n
 end
 
 -- What the .ifo files say of each dictionary: its language (a lang= line, a name like fr-en.ifo,

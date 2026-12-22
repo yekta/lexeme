@@ -347,6 +347,9 @@ check("a listed title with another subtitle is the book read that day",
 check("so is one with the author after it", dayOf("1950"), "2026-02-10")
 check("two volumes are two books", dayOf("Lights: Part Two") .. ", " .. dayOf("Lights: Part One"),
     "unfinished, no day")
+listedAs({ "Harbours: Or, a Guide", "Example, Ann", "2026-02-01" })
+read({ { "Harbours (Sample Press)", "Unknown", HOUR, { ["2026-02-01"] = HOUR } } })
+check("an unknown author is no author", finishedList() .. " " .. dayOf("Harbours (Sample Press)"), "1 2026-02-01")
 statistics = {}
 
 -- Marking --------------------------------------------------------------------------------

@@ -44,7 +44,7 @@ function Titles.forms(title)
     return whole, main
 end
 
--- The names of three letters or more in an authors line, or nil when there's none ("N/A"); kept too.
+-- The names of three letters or more in an authors line, or nil when there's none ("N/A", "Unknown"); kept too.
 local names_of = {}
 
 function Titles.names(authors)
@@ -52,7 +52,7 @@ function Titles.names(authors)
     if names_of[authors] ~= nil then return names_of[authors] or nil end
     local names, any = {}, false
     for name in plain(Languages.fold(authors)):gmatch("%S+") do
-        if #name >= 3 then names[name], any = true, true end
+        if #name >= 3 and name ~= "unknown" then names[name], any = true, true end
     end
     names_of[authors] = any and names
     return any and names or nil

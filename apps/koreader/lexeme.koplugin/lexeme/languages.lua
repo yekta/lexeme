@@ -138,14 +138,6 @@ local function words(text)
     return list
 end
 
--- Whether a word is one of the common little ones, in any of the languages.
-function Languages.isCommon(word)
-    for _, set in pairs(common) do
-        if set[word] then return true end
-    end
-    return false
-end
-
 -- The language a sentence is in, whether that's clear (several common words, well ahead of any other
 -- language), and whether it's ahead at all.
 function Languages.detect(text)

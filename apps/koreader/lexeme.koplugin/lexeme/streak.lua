@@ -444,7 +444,7 @@ end
 
 local kept_finished
 
--- The books marked read here, by key, as { title, authors, at, amazon_id } in epoch seconds, `at` nil
+-- The books marked read here, by key, as { title, authors, language, at, amazon_id } in epoch seconds, `at` nil
 -- when the day isn't known. Kept until one of them changes; then only the sidecars that changed are read.
 local function finishedInKOReader()
     local stamp = finishedStamp()
@@ -452,7 +452,8 @@ local function finishedInKOReader()
     local books = {}
     for key, book in pairs(require("lexeme/reading").finished()) do
         local at = book.finished_at and math.floor(book.finished_at / 1000)
-        books[key] = { title = book.title, authors = book.authors, at = at, amazon_id = book.amazon_id }
+        books[key] = { title = book.title, authors = book.authors, language = book.language, at = at,
+            amazon_id = book.amazon_id }
     end
     kept_finished = { stamp = stamp, books = books }
     return books
@@ -488,15 +489,15 @@ names it has.
 local function finishedBooks()
     local list, by_key, index = {}, {}, Titles.index()
     -- `id`: the key the Amazon book a converted copy was made from has in the imported history.
-    local function add(key, title, authors, at, source, id)
-        local book = by_key[key] or id and by_key[id] or index.find(title, authors)
+    local function add(key, title, authors, at, source, id, language)
+        local book = by_key[key] or id and by_key[id] or index.find(title, authors, language)
         if not book then
-            book = { title = title, authors = authors, also = {}, keys = {} }
+            book = { title = title, authors = authors, language = language, also = {}, keys = {} }
             table.insert(list, book)
-            index.add(book, title, authors)
+            index.add(book, title, authors, language)
             by_key[key] = book
         elseif title ~= book.title then
-            table.insert(book.also, { title = title, authors = authors })
+            table.insert(book.also, { title = title, authors = authors, language = language })
         end
         if id then by_key[id] = by_key[id] or book end
         book[source] = later(book[source], at)
@@ -510,7 +511,8 @@ local function finishedBooks()
     table.sort(keys)
     for _, key in ipairs(keys) do
         local book = here[key]
-        add(key, book.title, book.authors, book.at, "here", book.amazon_id and "kindle:" .. book.amazon_id)
+        add(key, book.title, book.authors, book.at, "here", book.amazon_id and "kindle:" .. book.amazon_id,
+            book.language)
     end
     for _, book in ipairs(importedBooks()) do
         if book.finished_at then add(book.key, book.title, book.authors, book.finished_at, "amazon") end
@@ -529,13 +531,14 @@ end
 
 local kept_titles, kept_books
 
--- The books in KOReader's statistics, as { id, title, authors }, read again once there's another.
+-- The books in KOReader's statistics, as { id, title, authors, language }, read again once there's another.
 local function statisticsBooks(stamp)
     if stamp and kept_titles and kept_titles.stamp == stamp then return kept_titles.books end
-    local columns = columnsOf("SELECT id, title, authors FROM book ORDER BY title, authors, id;")
+    local columns = columnsOf("SELECT id, title, authors, language FROM book ORDER BY title, authors, id;")
     local books = {}
     for i = 1, columns and #columns[1] or 0 do
-        books[i] = { id = tonumber(columns[1][i]), title = columns[2][i], authors = columns[3][i] }
+        books[i] = { id = tonumber(columns[1][i]), title = columns[2][i], authors = columns[3][i],
+            language = columns[4][i] }
     end
     kept_titles = stamp and { stamp = stamp, books = books } or nil
     return books
@@ -681,32 +684,33 @@ local function booksHere()
         kept_columns = { counted_as = counted_as }
     end
     local books, index, untitled = {}, Titles.index(), nil
-    local function add(title, authors, finished)
+    local function add(title, authors, finished, language)
         title = stringOr(title, "Untitled")
         local reading_untitled = not finished and Titles.isUntitled(title)
-        local book = index.find(title, authors) or (reading_untitled and untitled or nil)
+        local book = index.find(title, authors, language) or (reading_untitled and untitled or nil)
         if not book then
             book = { title = title, ids = {}, finished = false }
-            index.add(book, title, authors)
+            index.add(book, title, authors, language)
             if reading_untitled then untitled = book end
             table.insert(books, book)
         end
         book.authors = book.authors or stringOr(authors, nil)
+        book.language = book.language or stringOr(language, nil)
         return book
     end
     for _, row in ipairs(statisticsBooks(days.books)) do
-        table.insert(add(row.title, row.authors, false).ids, row.id)
+        table.insert(add(row.title, row.authors, false, stringOr(row.language, nil)).ids, row.id)
     end
     local by_key = {}
     for _, finished in ipairs(finishedBooks()) do
-        local book = add(finished.title, finished.authors, true)
+        local book = add(finished.title, finished.authors, true, finished.language)
         book.finished = true
         book.marked = book.marked or finished.marked
         book.here, book.amazon = later(book.here, finished.here), later(book.amazon, finished.amazon)
         for _, key in ipairs(finished.keys) do by_key[key] = book end
         -- What was read under its other names is the same book's.
         for _, name in ipairs(finished.also) do
-            local other = index.find(stringOr(name.title, "Untitled"), name.authors)
+            local other = index.find(stringOr(name.title, "Untitled"), name.authors, name.language)
             if other and other ~= book and not other.finished then
                 for _, id in ipairs(other.ids) do table.insert(book.ids, id) end
                 other.ids, other.gone = {}, true

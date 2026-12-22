@@ -11,8 +11,8 @@ Kindle.stub("luasettings", { open = function()
     return { readSetting = function() return account_goal and { daily_minutes = account_goal } end }
 end })
 Kindle.stub("lexeme/api", { token = function() return settings.lexeme_token end })
--- KOReader's statistics: the books it knows, as { title, authors, seconds read, { [day] = seconds } }, the
--- days as "2026-01-31".
+-- KOReader's statistics: the books it knows, as { title, authors, seconds read, { [day] = seconds },
+-- language }, the days as "2026-01-31".
 -- `changes` counts the times they changed, `visits` the page visits as KOReader numbers them.
 local statistics, asked, changes, visits = {}, 0, 0, 0
 local function noon(day)
@@ -56,7 +56,7 @@ Kindle.stub("lua-ljsqlite3/init", { open = function()
         if sql:find("lexeme_amazon", 1, true) then error("no such table") end
         if sql:find("^SELECT id, title, authors") then
             return { column(function(i) return i end), column(function(_, b) return b[1] end),
-                column(function(_, b) return b[2] end) }
+                column(function(_, b) return b[2] end), column(function(_, b) return b[5] end) }
         elseif sql:find("^SELECT id_book, total") then
             return { column(function(i) return i end), column(function(_, b) return b[3] end) }
         elseif sql:find("strftime", 1, true) then
@@ -258,46 +258,45 @@ local function listedAs(...)
         imported[i] = { key = "kindle:" .. i, title = book[1], authors = book[2], finished_at = noon(book[3]) }
     end
 end
-start({ "/books/olga.epub", "Olga au pays des lunes (French Edition)", markedOn("2026-06-05"), nil, "Bo Example" })
-listedAs({ "Olga Aylar Ülkesinde (Turkish Edition)", nil, "2026-06-05" })
-local olga = { "Olga au pays des lunes (French Edition)", "Bo Example", HOUR,
-    { ["2026-06-01"] = HOUR, ["2026-06-05"] = HOUR, ["2026-07-01"] = 200 } }
-read({ olga, { "Olga Aylar Ülkesinde (Turkish Edition)", nil, 0 } })
-check("two languages' editions finished on one day, one of them read, are one finish", finishedList(), 1)
-check("of the one read", dayOf("Olga au pays des lunes (French Edition)"), "2026-06-05")
-check("the other goes, as nothing else is known of it", dayOf("Olga Aylar Ülkesinde (Turkish Edition)"), "not there")
-listedAs({ "Olga Aylar Ülkesinde (Turkish Edition)", nil, "2026-06-08" })
-Streak.forget()
-check("on another day they are two", finishedList(), 2)
-listedAs({ "Marta Aylar Ülkesinde (Turkish Edition)", nil, "2026-06-05" })
-Streak.forget()
-check("so are other names, the author unknown", finishedList(), 2)
-listedAs({ "Marta Aylar Ülkesinde (Turkish Edition)", "Example, Bo", "2026-06-05" })
-Streak.forget()
-check("one author's are one", finishedList(), 1)
-listedAs({ "Olga Aylar Ülkesinde (Turkish Edition)", "Cy Sample", "2026-06-05" })
-Streak.forget()
-check("two authors' are two", finishedList(), 2)
-listedAs({ "Olga et le lac des cygnes (French Edition)", "Bo Example", "2026-06-05" })
-Streak.forget()
-check("so are two books in one language by one author, the second one marked with the first", finishedList(), 2)
-listedAs({ "Olga Aylar Ülkesinde (Turkish Edition)", nil, "2026-06-05" })
-settings.lexeme_marked_unread = { ["/books/olga.epub"] = { title = olga[1], authors = olga[2] } }
+local OLGA, OLGA_TR = "Olga au pays des lunes (French Edition)", "Olga Aylar Ülkesinde (Turkish Edition)"
+start({ "/books/olga.epub", OLGA, markedOn("2026-06-05"), nil, "Bo Example" })
+local olga = { OLGA, "Bo Example", HOUR, { ["2026-06-01"] = HOUR, ["2026-06-05"] = HOUR, ["2026-07-01"] = 200 } }
+listedAs({ OLGA_TR, "Bo Example", "2026-06-05" })
+read({ olga, { OLGA_TR, "Bo Example", 0 } })
+check("a book in two languages is two books, finished on one day or not", finishedList(), 2)
+check("each with its own day", dayOf(OLGA) .. ", " .. dayOf(OLGA_TR), "2026-06-05, no day")
+read({ olga, { OLGA_TR, "Bo Example", HOUR, { ["2018-02-09"] = HOUR } } })
+check("read years before, the other was finished then", dayOf(OLGA) .. ", " .. dayOf(OLGA_TR), "2026-06-05, 2018-02-09")
+
+-- A finish listed under another name of the book, its author after the title.
+start({ "/books/olga.epub", "Olga au pays des lunes", markedOn("2026-06-05"), nil, "Bo Example" })
+listedAs({ "Olga au pays des lunes By Example Bo", nil, "2026-06-05" })
+read({ { "Olga au pays des lunes", "Bo Example", HOUR, olga[4] },
+    { "Olga au pays des lunes By Example Bo", nil, 0 } })
+check("a copy in the same language not read itself is the same finish", finishedList(), 1)
+settings.lexeme_marked_unread = { ["/books/olga.epub"] = { title = "Olga au pays des lunes", authors = "Bo Example" } }
 Kindle.sidecars["/books/olga.epub"].summary.status = "reading"
 Kindle.writeSidecar("/books/olga.epub", Kindle.sidecars["/books/olga.epub"])
 require("ui/widget/booklist").resetBookInfoCache("/books/olga.epub")
 Books.scan()
 Streak.forget()
-check("marked unread, the book isn't finished by its other edition", finishedList(), 0)
+check("marked unread, the book isn't finished by its other copy", finishedList(), 0)
 
--- An edition read years ago keeps its reading, but the finish is the one read now.
-start({ "/books/olga1.epub", "[Olga-1] Olga à l'école des lunes", { summary = { status = "complete" } }, nil,
-    "Example,Bo" })
-listedAs({ "Olga and the Moon - Library Edition", nil, "2026-09-09" })
-read({ { "Olga and the Moon", "Bo Example", HOUR, { ["2018-02-09"] = HOUR } },
-    { "[Olga-1] Olga à l'école des lunes (Example,Bo)", nil, HOUR, { ["2026-09-09"] = HOUR } } })
-check("one finish, this one's", dayOf("[Olga-1] Olga à l'école des lunes (Example,Bo)"), "2026-09-09")
-check("the edition read before isn't", dayOf("Olga and the Moon"), "unfinished")
+-- One title in two languages: told apart by the edition, or by the language kept with each.
+start()
+listedAs({ "Umbra (French Edition)", "Bo Example", "2026-06-05" })
+read({ { "Umbra", "Bo Example", HOUR, { ["2026-06-05"] = HOUR }, "en" } })
+check("an edition in another language than the book's is another book",
+    dayOf("Umbra") .. ", " .. dayOf("Umbra (French Edition)"), "unfinished, no day")
+read({ { "Umbra", "Bo Example", HOUR, { ["2026-06-05"] = HOUR } } })
+check("so is one while the book's language isn't known", dayOf("Umbra"), "unfinished")
+read({ { "Umbra", "Bo Example", HOUR, { ["2026-06-05"] = HOUR }, "fr-FR" } })
+check("in the same language it's the book", finishedList() .. " " .. dayOf("Umbra"), "1 2026-06-05")
+read({ { "Umbra", "Bo Example", HOUR, { ["2026-06-05"] = HOUR }, "fr" },
+    { "Umbra", "Bo Example", HOUR, { ["2020-03-02"] = HOUR }, "tr" } })
+local umbras = 0
+for _, book in ipairs(Streak.localBooks()) do if book.title:find("^Umbra") then umbras = umbras + 1 end end
+check("the same title kept in two languages is two books", umbras, 2)
 
 start()
 listedAs({ "Harbours: A Guide for Sailors", nil, "2026-01-31" },

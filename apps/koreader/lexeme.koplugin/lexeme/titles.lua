@@ -10,6 +10,9 @@ when one is the other's main title (before ":", "(", "[" or " - "), and the auth
 where both are known. Only a whole title may equal a main title, so a series' books ("Harbour: The
 Storm", "Harbour: The Calm") stay apart. Untitled books never match. A converted copy that keeps the
 Amazon book's id needs no title.
+
+A book in two languages is two books, each read on its own, so titles in two languages never match
+(Titles.sameLanguage).
 ]]
 local Languages = require("lexeme/languages")
 
@@ -67,25 +70,54 @@ function Titles.isUntitled(title)
     return UNTITLED[(Titles.forms(title))] or false
 end
 
--- Books added under their titles, to find the one a title and authors belong to.
+-- The language of the book under a title, as { code, edition }: its edition's ("(French Edition)"), else what
+-- the title's little words say, else `recorded`, the one kept with the book. No code when nothing says.
+function Titles.language(title, recorded)
+    for name in title:gmatch("(%a+) [Ee]dition") do
+        local code = #name > 3 and Languages.code(name)
+        if code then return { code = code, edition = true } end
+    end
+    local code, _, ahead = Languages.detect(title)
+    return { code = ahead and code or Languages.code(recorded) }
+end
+
+-- Whether two books can be one by their languages: not known to differ, and one named as a language's
+-- edition only with a book known to be in it.
+function Titles.sameLanguage(a, b)
+    if a.code and b.code then return a.code == b.code end
+    return not (a.edition or b.edition)
+end
+
+-- Books added under their titles, to find the one a title, authors and a recorded language belong to.
 function Titles.index()
-    local by_whole, by_main, names = {}, {}, {}
+    local by_whole, by_main, names, languages, added = {}, {}, {}, {}, {}
     local index = {}
-    local function among(list, wanted)
+    -- Their languages are looked at only once their titles and authors match.
+    local function among(list, wanted, title, recorded)
         for _, book in ipairs(list or {}) do
-            if Titles.shareAName(wanted, names[book]) then return book end
+            if Titles.shareAName(wanted, names[book]) then
+                local own = languages[book] or Titles.language(added[book].title, added[book].recorded)
+                local other = Titles.language(title, recorded)
+                languages[book] = own
+                if Titles.sameLanguage(own, other) then
+                    if not own.code then languages[book] = other end
+                    return book
+                end
+            end
         end
     end
-    function index.find(title, authors)
+    function index.find(title, authors, recorded)
         local whole, main = Titles.forms(title)
         if UNTITLED[whole] then return nil end
         local wanted = Titles.names(authors)
-        local book = among(by_whole[whole], wanted) or among(by_whole[main], wanted) or among(by_main[whole], wanted)
+        local book = among(by_whole[whole], wanted, title, recorded) or among(by_whole[main], wanted, title, recorded)
+            or among(by_main[whole], wanted, title, recorded)
         if book then names[book] = names[book] or wanted end
         return book
     end
-    function index.add(book, title, authors)
+    function index.add(book, title, authors, recorded)
         local whole, main = Titles.forms(title)
+        added[book] = { title = title, recorded = recorded }
         names[book] = Titles.names(authors)
         if UNTITLED[whole] then return end
         by_whole[whole] = by_whole[whole] or {}

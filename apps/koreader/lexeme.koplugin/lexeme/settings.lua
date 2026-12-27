@@ -6,6 +6,7 @@ local UIManager = require("ui/uimanager")
 local lfs = require("libs/libkoreader-lfs")
 local util = require("util")
 
+local AmazonInterface = require("lexeme/amazon_interface")
 local Bluetooth = require("lexeme/bluetooth")
 local D = require("lexeme/draw")
 local Footer = require("lexeme/footer")
@@ -783,16 +784,66 @@ function Settings:sleepPage()
     }
 end
 
+function Settings:restartKOReader()
+    self:close()
+    closeApps(AmazonInterface.restart)
+end
+
+function Settings:exitKOReader()
+    self:close()
+    require("lexeme/leaving").exiting()
+    closeApps()
+end
+
+function Settings:toggleAmazonInterface()
+    local Dialog = require("lexeme/dialog")
+    local saved = AmazonInterface.setStops(not AmazonInterface.stops())
+    self:refresh()
+    if not saved then
+        Dialog:new{
+            title = "Couldn't change this setting",
+            message = "Check that your Kindle has free storage, then try again.",
+            cancel_text = false,
+        }:show()
+        return
+    end
+    local pending = AmazonInterface.pending()
+    if pending == "stop" then
+        Dialog:new{
+            title = "Restart KOReader now?",
+            message = "Amazon's Home shows briefly, then KOReader reopens.",
+            ok_text = "Restart now",
+            cancel_text = "Later",
+            on_ok = function() self:restartKOReader() end,
+        }:show()
+    elseif pending == "start" then
+        Dialog:new{
+            title = "Exit KOReader now?",
+            message = "It takes about a minute. Then reopen KOReader from your library.",
+            ok_text = "Exit now",
+            cancel_text = "Later",
+            on_ok = function() self:exitKOReader() end,
+        }:show()
+    end
+end
+
+local function amazonInterfaceSubtitle()
+    local pending = AmazonInterface.pending()
+    if pending == "stop" then return "Stops the next time KOReader opens." end
+    if pending == "start" then return "Starts again when you exit KOReader." end
+    return "Frees memory, but exiting takes a minute."
+end
+
 function Settings:devicePage()
     return {
         title = "Device options",
         rows = function()
-            return {
+            local rows = {
                 { title = "Device info", subtitle = "View information about your Kindle.",
                     page = function() return self:deviceInfoPage() end },
                 {
                     title = "Sleep timer",
-                    subtitle = "Set how long your Kindle should wait before turning off the screen.",
+                    subtitle = "When the screen turns off.",
                     value = sleepLabel(),
                     page = function() return self:sleepPage() end,
                 },
@@ -810,21 +861,23 @@ function Settings:devicePage()
                 {
                     title = "Restart KOReader",
                     subtitle = "Close and reopen KOReader.",
-                    tap = function()
-                        self:close()
-                        closeApps(function() UIManager:restartKOReader() end)
-                    end,
+                    tap = function() self:restartKOReader() end,
                 },
                 {
                     title = "Exit KOReader",
                     subtitle = "Return to the Kindle's own home screen.",
-                    tap = function()
-                        self:close()
-                        require("lexeme/leaving").exiting()
-                        closeApps()
-                    end,
+                    tap = function() self:exitKOReader() end,
                 },
             }
+            if AmazonInterface.available() then
+                table.insert(rows, 4, {
+                    title = "Stop Amazon's interface",
+                    subtitle = amazonInterfaceSubtitle(),
+                    toggle = AmazonInterface.stops(),
+                    tap = function() self:toggleAmazonInterface() end,
+                })
+            end
+            return rows
         end,
     }
 end

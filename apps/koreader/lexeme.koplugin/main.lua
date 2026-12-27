@@ -160,6 +160,7 @@ function Lexeme:init()
     require("lexeme/powerevents").install()
     require("lexeme/opening_sleep").install()
     require("lexeme/status").startClock()
+    require("lexeme/amazon_interface").keep()
     if self.ui.document then
         forgetLastChecksum()
         Reader.install(self.ui)
@@ -432,7 +433,7 @@ function Lexeme:homeMenuItems()
         "-",
         {
             text = "Restart KOReader",
-            callback = function() self.ui.menu:exitOrRestart(function() UIManager:restartKOReader() end) end,
+            callback = function() self.ui.menu:exitOrRestart(require("lexeme/amazon_interface").restart) end,
         },
         { text = "Exit KOReader", callback = function() self:exitKOReader() end },
     }

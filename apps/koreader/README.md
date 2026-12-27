@@ -369,3 +369,20 @@ while it's on.
 
 KOReader takes over the screen. To get back to Amazon's UI, use
 Exit KOReader from the Home ⋮ menu, or kill `reader.lua` over SSH.
+
+### Stopping Amazon's interface
+
+Settings > Device options > Stop Amazon's interface (off by default) opens
+KOReader with Amazon's Home and reader stopped, as `koreader.sh
+--framework_stop` does (`lexeme/amazon_interface.lua`). On a Paperwhite 12 it
+raised the memory available from 512 MB to 755 MB. Exiting KOReader then takes
+about a minute, as Amazon's interface starts again.
+
+- The setting is the file `koreader/settings/lexeme_stop_amazon_interface`, and
+  turning it on adds a few lines to `koreader.sh` that look for it, so it holds
+  from the library, KPM and KUAL alike. Without the file they do nothing. If
+  you remove Lexeme with the setting on, delete the file.
+- KOReader can't change modes in a restart in place. To turn it on,
+  `relaunch.sh` waits for KOReader to close and the Kindle's services to have
+  been up for ten seconds, then opens it again (18 seconds in all). Turning it
+  off only offers to exit: Amazon's interface has to start from nothing first.

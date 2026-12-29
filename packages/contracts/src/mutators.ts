@@ -529,10 +529,12 @@ export const mutatorDefs = {
           book.status === "finished" && book.progress != null
             ? Math.max(book.progress, existing?.progress ?? 0)
             : book.progress;
+        // Read on another device since: that place stays until this one is read again.
+        const isBehind = (existing?.last_read_at ?? 0) > (book.last_read_at ?? 0);
         const fields = {
           title: book.title,
           authors: book.authors ?? undefined,
-          progress: progress ?? undefined,
+          progress: (isBehind ? existing?.progress : progress) ?? undefined,
           status: book.status,
           pages: book.pages ?? undefined,
           locations: book.locations ?? undefined,
@@ -541,7 +543,7 @@ export const mutatorDefs = {
           description: book.description ?? undefined,
           rating: book.rating ?? undefined,
           review: book.review ?? undefined,
-          last_read_at: book.last_read_at ?? undefined,
+          last_read_at: (isBehind ? existing?.last_read_at : book.last_read_at) ?? undefined,
           finished_at: book.finished_at ?? undefined,
           updated_at: now,
         };

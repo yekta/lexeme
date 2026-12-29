@@ -13,19 +13,23 @@ local Background = require("lexeme/background")
 local Locations = require("lexeme/locations")
 local Network = require("lexeme/network")
 local Outbox = require("lexeme/outbox")
+local Positions = require("lexeme/positions")
 local Reading = require("lexeme/reading")
 local Sent = require("lexeme/sent")
+local Status = require("lexeme/status")
 local Streak = require("lexeme/streak")
+local utcMilliseconds = require("lexeme/utc")
 
 local Sync = {}
 
 -- Bumped when a sync starts sending something new, so the next one sends it all.
-local SYNC_VERSION = 9
+local SYNC_VERSION = 10
 
 local CHUNK = {
     books = 200, page_reads = 2000, highlights = 500, lookups = 500,
     book_page_reads = 1, removed_highlight_ids = 1000, removed_lookup_ids = 1000, removed_book_keys = 500,
 }
+local POSITIONS_CHUNK = 500
 local KINDS = {
     "books", "page_reads", "highlights", "lookups",
     "book_page_reads", "removed_highlight_ids", "removed_lookup_ids", "removed_book_keys",
@@ -93,6 +97,22 @@ function Sync.queueReading(snapshot)
     return queued
 end
 
+-- Queues where the reader is in each book, for their other devices.
+function Sync.queuePositions(positions)
+    local device, device_id = Status.deviceName(), Positions.deviceId()
+    for first = 1, #positions, POSITIONS_CHUNK do
+        local rows = {}
+        for i = first, math.min(#positions, first + POSITIONS_CHUNK - 1) do
+            local place = positions[i]
+            table.insert(rows, {
+                book_key = place.book_key, position = place.position, progress = place.progress,
+                read_at = place.read_at, device = device, device_id = device_id,
+            })
+        end
+        Outbox.push("positions", { positions = rows })
+    end
+end
+
 local function changedSince(snapshot, since)
     if since == 0 then return snapshot end
     local books, changed = {}, {}
@@ -107,8 +127,13 @@ local function changedSince(snapshot, since)
     for _, highlight in ipairs(snapshot.highlights) do
         if changed[highlight.book_key] then table.insert(highlights, highlight) end
     end
+    local positions = {}
+    for _, place in ipairs(snapshot.positions) do
+        if changed[place.book_key] then table.insert(positions, place) end
+    end
     return {
         books = books,
+        positions = positions,
         page_reads = snapshot.page_reads,
         highlights = highlights,
         lookups = snapshot.lookups,
@@ -134,21 +159,6 @@ local function remember(ok, message, detail)
     if message == OFFLINE then return end
     logger.warn("Lexeme: sync failed:", detail)
     G_reader_settings:saveSetting("lexeme_sync_failure", { message = message, detail = detail, at = os.time() })
-end
-
--- Epoch milliseconds for an ISO time in UTC, like "2026-11-27T13:42:23.000Z".
-local function utcMilliseconds(iso)
-    local y, m, d, hh, mm, ss, frac = tostring(iso):match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)%.?(%d*)Z$")
-    if not y then return end
-    y, m, d = tonumber(y), tonumber(m), tonumber(d)
-    if m <= 2 then y = y - 1 end
-    local era = math.floor(y / 400)
-    local year_of_era = y - era * 400
-    local day_of_year = math.floor((153 * (m + (m > 2 and -3 or 9)) + 2) / 5) + d - 1
-    local day_of_era = year_of_era * 365 + math.floor(year_of_era / 4) - math.floor(year_of_era / 100) + day_of_year
-    local days = era * 146097 + day_of_era - 719468
-    local ms = tonumber((frac .. "000"):sub(1, 3))
-    return ((days * 24 + tonumber(hh)) * 60 + tonumber(mm)) * 60000 + tonumber(ss) * 1000 + ms
 end
 
 -- Queues a progress units choice made in Settings that Lexeme hasn't had yet; returns when it was made.
@@ -201,6 +211,22 @@ local function adoptReadingSettings()
     adoptHideShortSessions(settings)
 end
 
+-- Takes the places read on the user's other devices. An older Lexeme has none.
+local function fetchPlaces()
+    local ok, body = Api.get("/api/v1/reading/positions")
+    if not ok or type(body) ~= "table" or type(body.positions) ~= "table" then return false end
+    Positions.adopt(body.positions)
+    return true
+end
+
+-- Asks Lexeme where the book just opened was read last.
+function Sync.checkPlace(ui)
+    if not Sync.isConnected() or Sync.isPaused() or not Network.hasRoute() then return end
+    Background.run(function()
+        if fetchPlaces() then Positions.offer(ui) end
+    end, "place")
+end
+
 local function syncAll()
     if not isOnline() then return false, OFFLINE end
     local started = os.time()
@@ -208,6 +234,11 @@ local function syncAll()
     local since = G_reader_settings:readSetting("lexeme_sync_version") == SYNC_VERSION
         and Sync.lastSyncedAt() or 0
     local reader = require("apps/reader/readerui").instance
+    -- Before this Kindle's own places are sent, which may be read later than another device's by a page.
+    if fetchPlaces() then
+        Positions.markFinished()
+        if reader then Positions.offer(reader) end
+    end
     Locations.recordClosedBooks(reader and reader.document and reader.document.file)
     local everything = Reading.snapshot(since)
     local snapshot = changedSince(everything, since)
@@ -215,6 +246,7 @@ local function syncAll()
     local unit_sent_at = queuePositionUnit(since)
     local short_sessions_sent_at = queueHideShortSessions(since)
     Sync.queueReading(snapshot)
+    Sync.queuePositions(snapshot.positions)
     Reading.forget(snapshot.removed)
     local _, failure = Outbox.flush()
     if failure then return false, failure end
@@ -305,6 +337,7 @@ function Sync.disconnect()
     G_reader_settings:delSetting("lexeme_sync_failure")
     G_reader_settings:delSetting("lexeme_deck_id")
     G_reader_settings:delSetting("lexeme_deck_name")
+    Positions.forget()
     require("lexeme/study").forget()
 end
 

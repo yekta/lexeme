@@ -48,6 +48,7 @@ import type { TCaller } from "../caller.ts";
 import { db } from "../db.ts";
 import { ApiError } from "../errors.ts";
 import { startReadingImport } from "../reading-imports.ts";
+import { listReadingPositions, saveReadingPositions } from "../reading-positions.ts";
 import { fileNameOfPath, uploadCommand } from "../uploads.ts";
 import { deleteSentBook, downloadBook, presentSentBook, saveSentBook, startBookUpload } from "../sent-books.ts";
 import { serverMutators } from "../zero.ts";
@@ -657,6 +658,64 @@ export const operations: TOperation[] = [
         })),
       };
     },
+  }),
+
+  defineOperation({
+    name: "list-reading-positions",
+    title: "List reading positions",
+    description:
+      "Where the user is in each book, latest read first: the last place read on any device, including Readest on a phone. book_key is the book's key in list-books. position is in KOReader's notation: an xpointer, or the page number in a book with fixed pages. progress runs from 0 to 1.",
+    role: "viewer",
+    method: "GET",
+    path: "/reading/positions",
+    input: z.object({ book_key: z.string().trim().min(1).max(500).optional() }),
+    run: async (caller, input) => {
+      const positions = await listReadingPositions(caller.userId, input.book_key);
+      return {
+        positions: positions.map((place) => ({
+          book_key: place.book_key,
+          position: place.position,
+          progress: place.progress,
+          device: place.device,
+          device_id: place.device_id,
+          read_at: place.read_at.toISOString(),
+        })),
+      };
+    },
+  }),
+
+  defineOperation({
+    name: "save-reading-positions",
+    title: "Save reading positions",
+    description:
+      "Save where the user is in books, for their other devices to continue from. For each book the place read last wins, so an older one changes nothing; saved is how many were kept. Positions are as in list-reading-positions, read_at in epoch milliseconds. This doesn't change the progress Lexeme shows; sync-reading does.",
+    role: "editor",
+    method: "POST",
+    path: "/reading/positions",
+    input: z.object({
+      positions: z
+        .array(
+          z.object({
+            book_key: z.string().trim().min(1).max(500),
+            position: z.string().min(1).max(5000),
+            progress: z.number().min(0).max(1),
+            device: z.string().trim().min(1).max(200),
+            device_id: z.string().trim().min(1).max(200).nullish(),
+            read_at: z.number().int().min(0),
+          }),
+        )
+        .max(2000),
+    }),
+    run: async (caller, input) => ({
+      saved: await saveReadingPositions(
+        caller.userId,
+        input.positions.map((place) => ({
+          ...place,
+          device_id: place.device_id ?? null,
+          read_at: new Date(place.read_at),
+        })),
+      ),
+    }),
   }),
 
   defineOperation({

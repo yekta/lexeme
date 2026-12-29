@@ -36,7 +36,7 @@ local function save(entries)
     settings:flush()
 end
 
--- `kind` is "word", "reading" or "review"; `body` is what gets posted.
+-- `kind` is "word", "reading", "positions" or "review"; `body` is what gets posted.
 function Outbox.push(kind, body)
     local entries = Outbox.entries()
     table.insert(entries, { id = Outbox.uuid(), kind = kind, body = body, queued_at = os.time() })
@@ -46,6 +46,7 @@ end
 local PATHS = {
     word = function() return "/api/v1/words" end,
     reading = function() return "/api/v1/reading" end,
+    positions = function() return "/api/v1/reading/positions" end,
     review = function(body) return "/api/v1/cards/" .. body.card_id .. "/review" end,
 }
 

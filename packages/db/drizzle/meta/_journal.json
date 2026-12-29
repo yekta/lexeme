@@ -183,6 +183,13 @@
       "when": 1795957824860,
       "tag": "0025_hide_short_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798508301196,
+      "tag": "0026_reading_positions",
+      "breakpoints": true
     }
   ]
 }

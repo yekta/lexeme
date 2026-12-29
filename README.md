@@ -44,6 +44,7 @@ What is left on HTTP is only what has no local equivalent:
 | `GET /api/decks/:id/export` | a different artefact from the synced rows, no ids, no FSRS state |
 | `POST /api/cards/generate-back`, `/generate-card` | an API key that must never reach a browser |
 | `GET /api/avatar` | cross-origin isolation drops Google's avatars; this re-serves them with a CORP header |
+| `/api/reader` | Readest's book catalog (OPDS) and progress sync (KOReader's protocol), with a login of its own from `/api/reader-login` |
 | `GET,POST /api/auth/*` | Better Auth |
 
 ## Running it

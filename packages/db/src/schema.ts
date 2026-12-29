@@ -17,6 +17,7 @@ import {
   integer,
   pgEnum,
   pgTable,
+  primaryKey,
   real,
   text,
   timestamp,
@@ -396,11 +397,50 @@ export const sentBooks = pgTable(
     content_type: text("content_type").notNull(),
     size_bytes: integer("size_bytes").notNull(),
     storage_key: text("storage_key").notNull(),
+    /** The key e-readers and Readest know the file by; null for books sent before it was kept, until it's asked for. */
+    book_key: text("book_key"),
     delivered_at: timestamp("delivered_at", { withTimezone: true }),
     created_at: createdAt(),
   },
   (t) => [index("sent_books_user_id_idx").on(t.user_id)],
 );
+
+/**
+ * Where the user is in each book, by the file's key: the latest place read on
+ * any device, in KOReader's notation. Kept by key because Readest can be read
+ * before a Kindle has sent the book. Server-only.
+ */
+export const readingPositions = pgTable(
+  "reading_positions",
+  {
+    user_id: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    book_key: text("book_key").notNull(),
+    /** An xpointer, or the page number in a book with fixed pages. */
+    position: text("position").notNull(),
+    /** 0..1 */
+    progress: real("progress").notNull(),
+    device: text("device").notNull(),
+    device_id: text("device_id"),
+    read_at: timestamp("read_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.user_id, t.book_key] })],
+);
+
+/**
+ * The password Readest signs in with, beside the account's email. KOReader's
+ * sync protocol sends a password's MD5, so what's kept is a hash of that.
+ * Server-only.
+ */
+export const readerLogins = pgTable("reader_logins", {
+  user_id: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  key_hash: text("key_hash").notNull(),
+  last_used_at: timestamp("last_used_at", { withTimezone: true }),
+  created_at: createdAt(),
+});
 
 // API keys and connected apps. Server-only: never added to the zero_data
 // publication, so token hashes stay out of client replicas.

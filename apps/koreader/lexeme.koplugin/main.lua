@@ -203,6 +203,14 @@ function Lexeme:onReaderReady()
     require("lexeme/loading").close()
     require("lexeme/cachesave").start(self.ui)
     require("lexeme/footer").startClock(self.ui)
+    -- After the ticks on which a converted book may move to where Amazon's reader left it.
+    UIManager:tickAfterNext(function()
+        UIManager:nextTick(function()
+            if not self.ui.document then return end
+            require("lexeme/positions").start(self.ui)
+            require("lexeme/sync").checkPlace(self.ui)
+        end)
+    end)
 end
 
 -- A book laid out again (a font change) has its cache written again while it's read.
@@ -251,6 +259,8 @@ function Lexeme:onCloseDocument()
     require("lexeme/footer").stopClock()
     require("lexeme/toolbar").forgetThumbnails()
     require("lexeme/highlight_positions").save(self.ui)
+    -- The settings are saved once the book is gone, too late for onSaveSettings to ask where it is.
+    require("lexeme/positions").record(self.ui)
     require("lexeme/sync").soon()
 end
 
@@ -260,11 +270,14 @@ function Lexeme:onPageUpdate(page)
     if not self.ui.document then return end
     require("lexeme/locations").notePage(self.ui, page)
     require("lexeme/backstack").onPageUpdate(self.ui)
+    require("lexeme/positions").onPageUpdate(self.ui)
 end
 
 -- Saved with the book's settings, so highlights and pages read reach Lexeme with their Kindle locations.
 function Lexeme:onSaveSettings()
-    if self.ui.document then require("lexeme/locations").record(self.ui) end
+    if not self.ui.document then return end
+    require("lexeme/locations").record(self.ui)
+    require("lexeme/positions").record(self.ui)
 end
 
 function Lexeme:onSuspend()
@@ -284,6 +297,7 @@ end
 function Lexeme:onResume()
     require("lexeme/network").afterWake()
     require("lexeme/timer").wake()
+    if self.ui.document then require("lexeme/positions").afterWake(self.ui) end
     require("lexeme/sync").afterWake()
     require("lexeme/footer").startClock()
     require("lexeme/status").startClock()

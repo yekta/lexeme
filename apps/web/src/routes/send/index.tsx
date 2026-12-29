@@ -9,6 +9,7 @@ import { Dot } from "@/components/dot";
 import { LoadError } from "@/components/load-error";
 import { Navbar } from "@/components/navbar";
 import { Page } from "@/components/page";
+import { ReadOnIphone } from "@/components/read-on-iphone";
 import { RequireIdentity } from "@/components/require-identity";
 import { SectionTitle } from "@/components/section-title";
 import { SettlingSkeleton } from "@/components/settling-skeleton";
@@ -127,6 +128,8 @@ function SendPage() {
           )}
         </section>
       )}
+
+      <ReadOnIphone />
     </Page>
   );
 }
@@ -168,8 +171,8 @@ function SentBookRow({ book, onRemove }: { book: TSentBook; onRemove: () => Prom
         title="Remove sent book"
         description={
           delivered
-            ? `"${book.title}" leaves this list. It stays on your Kindle.`
-            : `Your Kindle won't download "${book.title}".`
+            ? `"${book.title}" leaves this list and Readest's catalog. Copies already downloaded stay.`
+            : `Your Kindle and Readest won't be able to download "${book.title}".`
         }
         actionLabel="Remove"
         onRevoke={onRemove}

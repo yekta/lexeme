@@ -1,15 +1,16 @@
 import { MAX_SENT_BOOK_BYTES, SENDABLE_BOOK_EXTENSIONS } from "@lexeme/contracts";
 import { sentBooks } from "@lexeme/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { BlockList } from "node:net";
 
+import { bookKeyOf, bookKeyOfBytes } from "./book-key.ts";
 import { readUpload, signUpload } from "./uploads.ts";
 import { db } from "./db.ts";
 import { env } from "./env.ts";
 import { ApiError } from "./errors.ts";
-import { deleteObject, objectSize, putObject, uploadUrl } from "./storage.ts";
+import { deleteObject, getObjectRange, objectSize, putObject, uploadUrl } from "./storage.ts";
 import { ISSUER } from "./urls.ts";
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -56,7 +57,13 @@ function storedFile(userId: string, id: string, fileName: string) {
   };
 }
 
-async function recordSentBook(userId: string, id: string, fileName: string, size: number, title?: string) {
+function storedBookKey(storageKey: string, size: number) {
+  return bookKeyOf(size, (start, end) => getObjectRange(storageKey, start, end));
+}
+
+type TStoredBook = { userId: string; id: string; fileName: string; size: number; bookKey: string; title?: string };
+
+async function recordSentBook({ userId, id, fileName, size, bookKey, title }: TStoredBook) {
   const { storageKey, contentType } = storedFile(userId, id, fileName);
   await db
     .insert(sentBooks)
@@ -68,6 +75,7 @@ async function recordSentBook(userId: string, id: string, fileName: string, size
       content_type: contentType,
       size_bytes: size,
       storage_key: storageKey,
+      book_key: bookKey,
     })
     .onConflictDoNothing({ target: sentBooks.id });
   return findSentBook(userId, id);
@@ -78,7 +86,7 @@ export async function saveSentBook(userId: string, fileName: string, bytes: Uint
   const id = randomUUID();
   const { storageKey, contentType } = storedFile(userId, id, fileName);
   await putObject(storageKey, bytes, contentType);
-  return recordSentBook(userId, id, fileName, bytes.byteLength, title);
+  return recordSentBook({ userId, id, fileName, size: bytes.byteLength, bookKey: await bookKeyOfBytes(bytes), title });
 }
 
 /** A link to put the file straight into storage, and one that sends it once it's there. */
@@ -104,7 +112,7 @@ export async function finishBookUpload(token: string) {
     await deleteObject(storageKey);
     throw new ApiError("BAD_REQUEST", size === 0 ? "The uploaded file is empty." : TOO_BIG);
   }
-  return recordSentBook(upload.userId, upload.id, upload.fileName, size, upload.title);
+  return recordSentBook({ ...upload, size, bookKey: await storedBookKey(storageKey, size) });
 }
 
 /** What the API and MCP show of a sent book. */
@@ -125,6 +133,34 @@ export async function findSentBook(userId: string, id: string) {
     .from(sentBooks)
     .where(and(eq(sentBooks.id, id), eq(sentBooks.user_id, userId)));
   if (!book) throw new ApiError("NOT_FOUND", "That book isn't in your sent books.");
+  return book;
+}
+
+/** Works out the key of books sent before keys were kept. One whose file can't be read is left for next time. */
+export async function fillBookKeys(userId: string) {
+  const missing = await db
+    .select()
+    .from(sentBooks)
+    .where(and(eq(sentBooks.user_id, userId), isNull(sentBooks.book_key)));
+  await Promise.all(
+    missing.map(async (book) => {
+      try {
+        const book_key = await storedBookKey(book.storage_key, book.size_bytes);
+        await db.update(sentBooks).set({ book_key }).where(eq(sentBooks.id, book.id));
+      } catch (error) {
+        console.warn(`[api] could not read sent book ${book.id}:`, error);
+      }
+    }),
+  );
+}
+
+export async function sentBookByKey(userId: string, bookKey: string) {
+  await fillBookKeys(userId);
+  const [book] = await db
+    .select()
+    .from(sentBooks)
+    .where(and(eq(sentBooks.user_id, userId), eq(sentBooks.book_key, bookKey)))
+    .limit(1);
   return book;
 }
 

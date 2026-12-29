@@ -12,6 +12,7 @@ local Books = require("lexeme/books")
 local Headwords = require("lexeme/headwords")
 local Languages = require("lexeme/languages")
 local Locations = require("lexeme/locations")
+local Positions = require("lexeme/positions")
 local ReadMark = require("lexeme/read_mark")
 local lfs = require("libs/libkoreader-lfs")
 local md5 = require("ffi/sha2").md5
@@ -91,9 +92,11 @@ end
 
 -- Books in the reading history, with their highlights. Also returns each book's key by
 -- the file name it may have been known by before it had a title, when each book's
--- settings (highlights included) last changed, in seconds, and what's known of where its pages lie in locations.
+-- settings (highlights included) last changed, in seconds, what's known of where its pages lie in locations,
+-- and where the reader is in each book.
 function Reading.books()
     local books, highlights, seen, aliases, changed_at, located = {}, {}, {}, {}, {}, {}
+    local positions, elsewhere = {}, Positions.places()
     local BookInfo = require("apps/filemanager/filemanagerbookinfo")
     for _, entry in ipairs(ReadHistory.hist) do
         local file = entry.file
@@ -112,7 +115,16 @@ function Reading.books()
                 local sidecar = DocSettings:findSidecarFile(file)
                 changed_at[key] = sidecar and lfs.attributes(sidecar, "modification") or 0
                 local title = nonEmpty(props.title) or listed.title
-                local progress = settings:readSetting("percent_finished")
+                local place = Positions.ofBook(settings, entry.time)
+                if place.position and place.progress and place.read_at > 0 then
+                    table.insert(positions, {
+                        book_key = key, position = place.position,
+                        progress = math.max(0, math.min(1, place.progress)), read_at = place.read_at * 1000,
+                    })
+                end
+                -- Read on another device since: the book is as far as it was read there.
+                local newer = Positions.newer(elsewhere[key], place.read_at)
+                local progress = newer and newer.progress or place.progress
                 local finished = isFinishedForLexeme(file, summary, progress)
                 table.insert(books, {
                     id = Reading.stableId("book:" .. key),
@@ -128,7 +140,7 @@ function Reading.books()
                     status = finished and "finished" or status(summary.status),
                     pages = settings:readSetting("doc_pages"),
                     locations = tonumber(settings:readSetting("lexeme_locations")),
-                    last_read_at = (entry.time or 0) * 1000,
+                    last_read_at = math.max((entry.time or 0) * 1000, newer and newer.read_at or 0),
                     finished_at = finished and (parseDatetime(summary.modified) or (entry.time or 0) * 1000) or nil,
                 })
                 for _, h in ipairs(highlightsOf(key, settings)) do table.insert(highlights, h) end
@@ -140,7 +152,7 @@ function Reading.books()
             end
         end
     end
-    return books, highlights, aliases, changed_at, located
+    return books, highlights, aliases, changed_at, located, positions
 end
 
 local function fileStamp(path)
@@ -415,7 +427,7 @@ resolves. A page still open at the last sync keeps counting, so the last few
 hours are always resent.
 ]]
 function Reading.snapshot(since)
-    local books, highlights, aliases, changed_at, located = Reading.books()
+    local books, highlights, aliases, changed_at, located, positions = Reading.books()
     local keys, key_by_title = {}, aliases
     for _, book in ipairs(books) do
         keys[book.key] = located[book.key] or true
@@ -445,6 +457,7 @@ function Reading.snapshot(since)
         removed = removed,
         removed_book_keys = removed_keys,
         books = books,
+        positions = positions,
         page_reads = Reading.pageReads(recent, keys),
         highlights = highlights,
         lookups = Reading.lookups(recent, key_by_title),

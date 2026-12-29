@@ -77,6 +77,15 @@ export async function getObject(key: string) {
   return { body: object.Body.transformToWebStream(), length: object.ContentLength };
 }
 
+/** The object's bytes from `start` up to, not including, `end`. */
+export async function getObjectRange(key: string, start: number, end: number) {
+  const object = await call(() =>
+    storage().send(new GetObjectCommand({ Bucket: env.S3_BUCKET, Key: key, Range: `bytes=${start}-${end - 1}` })),
+  );
+  if (!object.Body) throw new ApiError("NOT_FOUND", "That file is gone.");
+  return object.Body.transformToByteArray();
+}
+
 export async function deleteObject(key: string) {
   await call(() => storage().send(new DeleteObjectCommand({ Bucket: env.S3_BUCKET, Key: key })));
 }

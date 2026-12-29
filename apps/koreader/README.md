@@ -283,6 +283,23 @@ Lexeme tab; without one, words are marked Mastered and studied on Amazon's
 flashcards. Either way the list stays on the Kindle: what reaches Lexeme is
 KOReader's lookup history, as before.
 
+### Reading the same book on a phone
+
+Lexeme keeps the place read last in each book (`lexeme/positions.lua`), from
+this Kindle, another one, or Readest on a phone. Each sync sends this Kindle's
+places and fetches the others'; opening a book fetches them too. When another
+device read the book last, the Kindle asks once whether to go there: as the
+book opens, or after waking with it open. A book finished elsewhere is marked
+as read here.
+
+- A place counts from when its page was turned to, not from when the book was
+  opened or closed (`lexeme_read_at` in the book's settings), so opening a book
+  and closing it again never replaces what was read on the phone.
+- Books are matched by KOReader's checksum of the file, so both devices need
+  the same file, which Lexeme's catalog gives Readest.
+- Only the place is shared: reading time, highlights and look-ups made in
+  Readest don't reach Lexeme.
+
 ### Beyond the Kindle's own reader
 
 A few things Amazon's reader doesn't do:

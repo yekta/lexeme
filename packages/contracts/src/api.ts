@@ -137,6 +137,23 @@ export const createApiKeyResponse = z.object({
 export type TApiKey = z.infer<typeof apiKeySchema>;
 export type TCreateApiKeyRequest = z.input<typeof createApiKeyRequest>;
 
+// --- /api/reader-login (session only) ---
+
+/** The login Readest uses for the book catalog and progress sync, both at `address`. */
+export const readerLoginSchema = z.object({
+  address: z.url(),
+  username: z.string(),
+  last_used_at: z.iso.datetime({ offset: true }).nullable(),
+  created_at: z.iso.datetime({ offset: true }),
+});
+
+export const readerLoginResponse = z.object({ login: readerLoginSchema.nullable() });
+
+/** `password` is the only time it leaves the server. */
+export const createReaderLoginResponse = z.object({ login: readerLoginSchema, password: z.string() });
+
+export type TReaderLogin = z.infer<typeof readerLoginSchema>;
+
 // --- /api/connected-apps (session only) ---
 
 export const connectedAppSchema = z.object({
